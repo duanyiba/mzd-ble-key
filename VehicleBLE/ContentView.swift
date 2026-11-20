@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var bluetooth = BLEController.shared
     @State private var exportURL: URL?
     @State private var exportError: String?
@@ -11,8 +12,14 @@ struct ContentView: View {
     @State private var pendingCommand: VehicleCommand?
     @State private var bindingMessage: String?
     @State private var selectedEngineMinutes = 15
+    @State private var isShowingSettings = false
+    @State private var importAfterSettingsDismissal = false
+    @State private var isShowingFeedback = false
+    @State private var feedbackTitle = ""
+    @State private var feedbackMessage = ""
 
     private let engineMinuteChoices = [5, 10, 15, 20, 25, 30, 35, 40]
+    private let controlColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
     private var isReady: Bool {
         bluetooth.connectionPhase == .ready && bluetooth.isAuthenticated
@@ -24,31 +31,50 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                statusSection
-                controlsSection
-                connectionSection
-                bindingSection
-                diagnosticsSection
+            ScrollView {
+                VStack(spacing: 8) {
+                    compactStatus
+                    setupAction
+                    controlGrid
+                    durationMenu
+                    if isReady && !bluetooth.engineStartAllowed {
+                        Text(bluetooth.engineStartReason)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    }
+                    latestResult
+                    Text("操作回包不等于动作完成，请核对车辆实际状态。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("蓝牙车钥匙")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { isShowingSettings = true } label: {
+                        Label("设置", systemImage: "gearshape")
+                    }
+                }
+            }
+            .sheet(isPresented: $isShowingSettings, onDismiss: settingsDismissed) {
+                settingsView
+            }
             .fileImporter(isPresented: $isImporting,
-                          allowedContentTypes: [.json, UTType(filenameExtension: "plist") ?? .data],
+                          allowedContentTypes: [.item],
                           allowsMultipleSelection: false) { result in
                 importBinding(result)
             }
-            .confirmationDialog("移除本机车辆绑定？", isPresented: $isConfirmingClear, titleVisibility: .visible) {
-                Button("移除绑定并断开连接", role: .destructive) {
-                    do {
-                        try bluetooth.clearBinding()
-                        bindingMessage = "已移除本机绑定。"
-                    } catch {
-                        bindingMessage = safeBindingError(error)
-                    }
-                }
-                Button("取消", role: .cancel) {}
+            .alert(feedbackTitle, isPresented: $isShowingFeedback) {
+                Button("好", role: .cancel) {}
             } message: {
-                Text("下次连接需要重新导入绑定文件。")
+                Text(feedbackMessage)
             }
             .confirmationDialog(pendingCommand?.title ?? "确认操作", isPresented: $isConfirmingCommand,
                                 titleVisibility: .visible, presenting: pendingCommand) { command in
@@ -72,45 +98,47 @@ struct ContentView: View {
         }
     }
 
-    private var statusSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: isReady ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
-                        .font(.system(size: 32))
-                        .foregroundStyle(connectionColor)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(connectionHeadline)
-                            .font(.title3.bold())
-                            .foregroundStyle(connectionColor)
-                        Text(bluetooth.stateText)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        if isReady && !bluetooth.vehicleControlsAllowed {
-                            Text(bluetooth.vehicleControlRestriction)
-                                .font(.subheadline)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                }
-                Divider()
-                statusRow("手机蓝牙", value: bluetooth.bluetoothPoweredOn ? "已开启" : "未就绪",
-                          color: bluetooth.bluetoothPoweredOn ? .blue : .gray)
-                statusRow("车辆连接", value: vehicleConnectionText,
-                          color: bluetooth.isConnected ? .blue : .gray)
-                statusRow("车辆鉴权", value: authenticationText,
-                          color: isReady ? .green : (bluetooth.isConnected ? .blue : .gray))
+    private var compactStatus: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(connectionHeadline, systemImage: isReady ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(connectionColor)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            HStack(spacing: 6) {
+                statusIndicator("手机", value: bluetooth.bluetoothPoweredOn ? "蓝牙已开" : "蓝牙未就绪",
+                                color: bluetooth.bluetoothPoweredOn ? .blue : .gray)
+                statusIndicator("车辆", value: vehicleConnectionText,
+                                color: bluetooth.isConnected ? .blue : .gray)
+                statusIndicator("鉴权", value: authenticationText, color: isReady ? .green : .gray)
             }
-            .padding(.vertical, 8)
-        } header: {
-            Text("蓝牙连接状态")
-        } footer: {
-            if !bluetooth.bindingLoaded {
-                Text("请先导入车辆绑定文件，再查找并连接车辆。")
-            } else if !isReady {
-                Text("手机蓝牙开启、车辆已连接和鉴权通过是三个独立状态；鉴权通过后才能操作。")
+            if isReady && !bluetooth.vehicleControlsAllowed {
+                Text(bluetooth.vehicleControlRestriction)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var setupAction: some View {
+        if !bluetooth.bindingLoaded {
+            Button { beginImport() } label: {
+                Label("导入车辆绑定文件", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(bluetooth.commandBusy)
+        } else if !bluetooth.isConnected {
+            Button { isShowingSettings = true } label: {
+                Label("连接车辆", systemImage: "antenna.radiowaves.left.and.right")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(bluetooth.commandBusy)
         }
     }
 
@@ -147,75 +175,69 @@ struct ContentView: View {
         return "未完成"
     }
 
-    private func statusRow(_ title: String, value: String, color: Color) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(value).foregroundStyle(color)
-        }
-        .font(.subheadline)
+    private func statusIndicator(_ title: String, value: String, color: Color) -> some View {
+        Text("\(title) · \(value)")
+        .font(.caption2)
+        .foregroundStyle(color)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
-    private var controlsSection: some View {
-        Section {
-            commandRow(.unlock, .lock)
+    private var controlGrid: some View {
+        LazyVGrid(columns: controlColumns, spacing: 8) {
+            commandButton(.unlock)
+            commandButton(.lock)
+            commandButton(.startEngine)
+            commandButton(.stopEngine)
+            commandButton(.openWindows)
+            commandButton(.closeWindows)
+            commandButton(.openTrunk)
+            Button { bluetooth.refreshVehicleStatus() } label: {
+                controlLabel("刷新状态", image: "arrow.clockwise", enabled: isReady && !bluetooth.commandBusy)
+            }
+            .buttonStyle(.plain)
+            .disabled(!isReady || bluetooth.commandBusy)
+            .accessibilityLabel("刷新车辆状态")
+            .accessibilityHint("重新连接并读取状态，不执行车辆操作")
+        }
+    }
+
+    private var durationMenu: some View {
+        HStack {
+            Text("启动时长").font(.subheadline)
+            Spacer()
             Picker("启动运行时长", selection: $selectedEngineMinutes) {
                 ForEach(engineMinuteChoices, id: \.self) { minutes in
                     Text("\(minutes) 分钟").tag(minutes)
                 }
             }
+            .labelsHidden()
             .pickerStyle(.menu)
             .disabled(bluetooth.commandBusy)
-            commandRow(.startEngine, .stopEngine)
-            if !bluetooth.engineStartAllowed {
-                Text(bluetooth.engineStartReason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if !bluetooth.engineStartAllowed || !bluetooth.vehicleControlsAllowed {
-                Button {
-                    bluetooth.refreshVehicleStatus()
-                } label: {
-                    Label("刷新车辆状态", systemImage: "arrow.clockwise")
-                }
-                .disabled(!isReady || bluetooth.commandBusy)
-                Text("重新连接并读取状态，不会执行车辆操作。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            commandRow(.openWindows, .closeWindows)
-            commandButton(.openTrunk)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("最近操作")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if bluetooth.commandBusy {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在等待车辆响应…")
-                    }
-                }
-                if !bluetooth.commandResult.isEmpty {
-                    Text(bluetooth.commandResult)
-                        .font(.subheadline)
-                }
-            }
-            .padding(.vertical, 4)
-        } header: {
-            Text("车辆操作")
-        } footer: {
-            Text("按原车模块支持的范围执行。每次只发送一项操作，连接恢复后不会自动重发。收到指令回包不等于车辆已完成动作，请核对实际状态。")
         }
     }
 
-    private func commandRow(_ first: VehicleCommand, _ second: VehicleCommand) -> some View {
-        HStack(spacing: 12) {
-            commandButton(first)
-            commandButton(second)
+    private var latestResult: some View {
+        Button {
+            showFeedback("最近操作", message: bluetooth.commandResult)
+        } label: {
+            HStack(spacing: 8) {
+                if bluetooth.commandBusy { ProgressView().controlSize(.small) }
+                else { Image(systemName: "clock").foregroundStyle(.secondary) }
+                Text(bluetooth.commandBusy ? "正在等待车辆响应…" : bluetooth.commandResult)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("最近操作：\(bluetooth.commandResult)")
+        .accessibilityHint("点按查看完整结果")
     }
 
     private func commandButton(_ command: VehicleCommand) -> some View {
@@ -228,16 +250,67 @@ struct ContentView: View {
                 bluetooth.sendCommand(command)
             }
         } label: {
-            Label(command.title, systemImage: command.systemImage)
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 38)
+            controlLabel(command.title, image: command.systemImage, enabled: isCommandEnabled(command))
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
         .disabled(!isCommandEnabled(command))
+    }
+
+    private func controlLabel(_ title: String, image: String, enabled: Bool) -> some View {
+        Label(title, systemImage: image)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(enabled ? Color.blue : Color.secondary)
+            .background(enabled ? Color.blue.opacity(0.12) : Color.gray.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func isCommandEnabled(_ command: VehicleCommand) -> Bool {
         canSendCommand && (command != .startEngine || bluetooth.engineStartAllowed)
+    }
+
+    private var settingsView: some View {
+        NavigationStack {
+            List {
+                Section("当前状态") {
+                    Label(connectionHeadline, systemImage: "antenna.radiowaves.left.and.right")
+                        .foregroundStyle(connectionColor)
+                    Text(bluetooth.stateText).font(.subheadline)
+                    if !bluetooth.vehicleControlsAllowed {
+                        Text(bluetooth.vehicleControlRestriction).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !bluetooth.engineStartAllowed {
+                        Text(bluetooth.engineStartReason).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                connectionSection
+                bindingSection
+                diagnosticsSection
+            }
+            .navigationTitle("连接与设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { isShowingSettings = false }
+                }
+            }
+            .confirmationDialog("移除本机车辆绑定？", isPresented: $isConfirmingClear, titleVisibility: .visible) {
+                Button("移除绑定并断开连接", role: .destructive) {
+                    do {
+                        try bluetooth.clearBinding()
+                        bindingMessage = "已移除本机绑定。"
+                    } catch {
+                        bindingMessage = safeBindingError(error)
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("下次连接需要重新导入绑定文件。")
+            }
+        }
     }
 
     private var connectionSection: some View {
@@ -292,7 +365,7 @@ struct ContentView: View {
             Label(bluetooth.bindingLoaded ? "已保存本机绑定" : "尚未导入车辆绑定",
                   systemImage: bluetooth.bindingLoaded ? "checkmark.shield" : "key")
             Button {
-                isImporting = true
+                beginImport()
             } label: {
                 Label(bluetooth.bindingLoaded ? "更换绑定文件" : "导入绑定文件", systemImage: "square.and.arrow.down")
             }
@@ -364,17 +437,44 @@ struct ContentView: View {
             guard let url = try result.get().first else { return }
             let accessGranted = url.startAccessingSecurityScopedResource()
             defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            if let size, size > BindingStore.maximumImportBytes { throw BindingStoreError.tooLarge }
+            let resource = try url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
+            if resource.isDirectory == true { throw BindingStoreError.invalidDocument }
+            if let size = resource.fileSize, size > BindingStore.maximumImportBytes {
+                throw BindingStoreError.tooLarge
+            }
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
             try bluetooth.importBinding(data: data)
             bindingMessage = "绑定已安全保存，可查找并连接车辆。"
             exportURL = nil
+            showFeedback("导入成功", message: "绑定已保存到本机。请靠近车辆，点击“连接车辆”。")
         } catch {
             let cocoaError = error as NSError
             if cocoaError.domain == NSCocoaErrorDomain && cocoaError.code == NSUserCancelledError { return }
             bindingMessage = safeBindingError(error)
+            showFeedback("导入失败", message: safeBindingError(error))
         }
+    }
+
+    private func beginImport() {
+        if isShowingSettings {
+            importAfterSettingsDismissal = true
+            isShowingSettings = false
+        } else {
+            isImporting = true
+        }
+    }
+
+    private func settingsDismissed() {
+        if importAfterSettingsDismissal {
+            importAfterSettingsDismissal = false
+            isImporting = true
+        }
+    }
+
+    private func showFeedback(_ title: String, message: String) {
+        feedbackTitle = title
+        feedbackMessage = message
+        isShowingFeedback = true
     }
 
     private func safeBindingError(_ error: Error) -> String {

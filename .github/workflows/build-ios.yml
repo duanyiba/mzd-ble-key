@@ -43,6 +43,12 @@ jobs:
       - name: Compile for iOS Simulator
         run: bash scripts/check-build.sh
 
+      - name: Capture iPhone SE first screen
+        id: simulator_screenshot
+        timeout-minutes: 8
+        continue-on-error: true
+        run: bash scripts/capture-simulator.sh
+
       - name: Build unsigned device IPA
         run: bash scripts/build-unsigned.sh
 
@@ -57,3 +63,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+      - name: Save simulator layout screenshots
+        if: ${{ always() && steps.simulator_screenshot.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: VehicleBLE-SE3-screenshots-${{ github.run_number }}
+          path: build/SimulatorScreenshots/
+          if-no-files-found: warn
+          retention-days: 7

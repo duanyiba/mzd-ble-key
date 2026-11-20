@@ -82,7 +82,9 @@ struct BindingCredentials: Codable, CustomStringConvertible, CustomDebugStringCo
 
     static func imported(from data: Data) throws -> BindingCredentials {
         guard data.count <= BindingStore.maximumImportBytes else { throw BindingStoreError.tooLarge }
-        if let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        if let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: &format),
+           format == .xml || format == .binary,
            let plist = object as? [String: Any] {
             if let version = plist["format_version"], decimalString(version) != "1" {
                 throw BindingStoreError.unsupportedVersion

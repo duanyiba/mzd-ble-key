@@ -134,11 +134,14 @@ do {
     try checkParsed(BindingCredentials.imported(from: pastedXML),
                     device: 9_007_199_254_740_993, role: nil, "pasted multiline XML")
 
-    for invalid in ["", " \t\n", "{", "[]", "{\"format_version\":1}",
-                    "{\"format_version\":1,\"bt_code\":\"\(syntheticKey)\"}",
-                    "{\"bt_code\":\"\(syntheticKey)\",\"dev_name\":\"123\"}"] {
-        try expectRejected(Data(invalid.utf8), as: .invalidDocument, "invalid JSON or missing required field")
+    for (index, invalid) in ["", " \t\n", "{", "[]", "{\"format_version\":1}",
+                            "{\"format_version\":1,\"bt_code\":\"\(syntheticKey)\"}",
+                            "{\"bt_code\":\"\(syntheticKey)\",\"dev_name\":\"123\"}"].enumerated() {
+        try expectRejected(Data(invalid.utf8), as: .invalidDocument,
+                           "invalid JSON or missing field case \(index + 1)")
     }
+    let openStep = Data("{ bt_code = \"\(syntheticKey)\"; dev_name = \"123\"; }".utf8)
+    try expectRejected(openStep, as: .invalidDocument, "unsupported OpenStep plist")
     try expectRejected(jsonDocument(version: 2), as: .unsupportedVersion, "unsupported JSON version")
     try expectRejected(jsonDocument(key: String(repeating: "0", count: 31)), as: .invalidKey, "short key")
     try expectRejected(jsonDocument(key: String(repeating: "G", count: 32)), as: .invalidKey, "nonhex key")

@@ -779,6 +779,9 @@ final class BLEController: NSObject, ObservableObject {
             }
             authenticationFinished(peripheral)
         case .command(let command):
+            // An indication received while this action was pending may describe
+            // its earlier state. Start eligibility needs a post-response update.
+            invalidateVehicleStatus()
             commandBusy = false
             // These two fields are parsed by the original app; their status
             // meanings are not established, so even zero is not called success.

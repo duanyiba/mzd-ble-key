@@ -23,6 +23,7 @@ enum TBoxCodec {
         case invalidBlockLength
         case invalidPayloadLength
         case invalidChecksum
+        case invalidEngineDuration
 
         var errorDescription: String? {
             switch self {
@@ -31,6 +32,7 @@ enum TBoxCodec {
             case .invalidBlockLength: return "蓝牙数据块长度无效"
             case .invalidPayloadLength: return "蓝牙指令长度无效"
             case .invalidChecksum: return "蓝牙数据校验不匹配"
+            case .invalidEngineDuration: return "请选择 5 至 40 分钟的启动时长，间隔为 5 分钟"
             }
         }
     }
@@ -81,6 +83,46 @@ enum TBoxCodec {
     /// Verified dispatch values: lock -> 81 00, unlock -> 81 01.
     static func lockPayload(locked: Bool) -> [UInt8] {
         [0x81, locked ? 0x00 : 0x01]
+    }
+
+    /// Values and minute choices are taken from the original command dispatcher
+    /// and CarControl_BootTimeView. The 3F window mask is preserved verbatim;
+    /// which windows it operates depends on the installed vehicle module.
+    static func commandPayload(_ command: VehicleCommand, engineDuration: UInt8? = nil) throws -> [UInt8] {
+        switch command {
+        case .unlock: return [0x81, 0x01]
+        case .lock: return [0x81, 0x00]
+        case .startEngine:
+            guard let minutes = engineDuration, minutes >= 5, minutes <= 40, minutes % 5 == 0 else {
+                throw CodecError.invalidEngineDuration
+            }
+            return [0x84, minutes]
+        case .stopEngine: return [0x85, 0x00]
+        case .openTrunk: return [0x83, 0x00]
+        case .openWindows: return [0x87, 0x3f]
+        case .closeWindows: return [0x86, 0x3f]
+        }
+    }
+
+    static func acknowledgementOpcode(for command: VehicleCommand) -> UInt8 {
+        switch command {
+        case .unlock, .lock: return 0x81
+        case .startEngine: return 0x84
+        case .stopEngine: return 0x85
+        case .openTrunk: return 0x83
+        case .openWindows: return 0x87
+        case .closeWindows: return 0x86
+        }
+    }
+
+    /// Original active-home model rejects start if any of four low lock bits is 1.
+    /// This is compatibility with that app, not proof of physical lock/Park state.
+    static func originalAllowsEngineStart(statusWord: UInt32) -> Bool {
+        statusWord & 0x0f == 0
+    }
+
+    static func isWashRepairEnabled(statusWord: UInt32) -> Bool {
+        statusWord & (1 << 19) != 0
     }
 
     /// Exact uint32 arithmetic transcription of original function 0x1001f1128.

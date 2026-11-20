@@ -23,7 +23,7 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>用于连接你已绑定的车辆，完成蓝牙鉴权并执行你点击的开锁、上锁操作。</string>
+    <string>用于连接你已绑定的车辆，完成蓝牙鉴权并执行你主动发起的控车操作。</string>
     <key>UIBackgroundModes</key>
     <array>
         <string>bluetooth-central</string>

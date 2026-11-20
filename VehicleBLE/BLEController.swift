@@ -18,9 +18,14 @@ final class BLEController: NSObject, ObservableObject {
     @Published private(set) var isConnected = false
     @Published private(set) var selectedID: UUID?
     @Published private(set) var bindingLoaded = false
+    @Published private(set) var bluetoothPoweredOn = false
     @Published private(set) var isAuthenticated = false
     @Published private(set) var commandBusy = false
     @Published private(set) var commandResult = "尚未发送操作"
+    @Published private(set) var engineStartAllowed = false
+    @Published private(set) var engineStartReason = "等待车辆上锁状态确认"
+    @Published private(set) var vehicleControlsAllowed = false
+    @Published private(set) var vehicleControlRestriction = "等待车辆状态回包"
     @Published var autoReconnect: Bool {
         didSet {
             defaults.set(autoReconnect, forKey: Keys.autoReconnect)
@@ -78,9 +83,13 @@ final class BLEController: NSObject, ObservableObject {
     private var protocolDeadline: DispatchWorkItem?
     private var pendingExchange: Exchange?
     private var matchedPeripheralIDs = Set<UUID>()
+    private var latestVehicleStatus: UInt32?
+    private var vehicleStatusReceivedAt: Date?
+    private var vehicleStatusExpiryWork: DispatchWorkItem?
+    private var reportedWashRepair: Bool?
 
     private enum ExchangeKind {
-        case challenge, authentication, command(locked: Bool)
+        case challenge, authentication, command(VehicleCommand)
     }
 
     private struct Exchange {
@@ -140,6 +149,7 @@ final class BLEController: NSObject, ObservableObject {
         stableConnectionWork?.cancel()
         retryWork?.cancel()
         protocolDeadline?.cancel()
+        vehicleStatusExpiryWork?.cancel()
         retirementDeadlines.values.forEach { $0.cancel() }
     }
 
@@ -266,6 +276,10 @@ final class BLEController: NSObject, ObservableObject {
     }
 
     func sendLock(locked: Bool) {
+        sendCommand(locked ? .lock : .unlock)
+    }
+
+    func sendCommand(_ command: VehicleCommand, engineDuration: UInt8? = nil) {
         precondition(Thread.isMainThread)
         guard UIApplication.shared.applicationState == .active,
               isAuthenticated, connectionPhase == .ready, !commandBusy,
@@ -274,19 +288,43 @@ final class BLEController: NSObject, ObservableObject {
             record("操作未发送：请等待车辆鉴权完成且无其他指令正在处理")
             return
         }
+        guard vehicleControlsAllowed else {
+            commandResult = vehicleControlRestriction
+            record("操作未发送：\(vehicleControlRestriction)")
+            return
+        }
+        if command == .startEngine {
+            refreshEngineStartGate()
+            guard engineStartAllowed else {
+                commandResult = engineStartReason
+                record("启动未发送：未通过车辆状态检查")
+                return
+            }
+        }
         do {
-            let payload: [UInt8] = [0x81, locked ? 0x00 : 0x01]
+            let payload = try TBoxCodec.commandPayload(command, engineDuration: engineDuration)
             let body = try TBoxCodec.pack(payload, context: &context)
             cryptoContext = context
             commandBusy = true
-            commandResult = locked ? "正在发送上锁指令" : "正在发送解锁指令"
-            sendExchange(.command(locked: locked), type: 0x02, subtype: 0x00,
+            commandResult = "正在发送\(command.title)指令"
+            // A control can change the vehicle state; do not carry its previous
+            // start eligibility across a user action or derive it from an ACK.
+            invalidateVehicleStatus()
+            sendExchange(.command(command), type: 0x02, subtype: 0x00,
                          body: body, peripheral: peripheral)
         } catch {
             commandResult = "指令编码失败，未发送"
             commandBusy = false
             record(commandResult)
         }
+    }
+
+    func refreshVehicleStatus() {
+        precondition(Thread.isMainThread)
+        guard !commandBusy, let id = selectedID, bindingLoaded else { return }
+        disconnect()
+        connect(to: id)
+        record("重新连接并鉴权以获取车辆状态；未发送控车指令")
     }
 
     func exportDiagnostics() -> String {
@@ -299,7 +337,7 @@ final class BLEController: NSObject, ObservableObject {
         return ([
             "VehicleBLE 蓝牙控车诊断",
             "生成时间: \(dateFormatter.string(from: Date()))",
-            "模式: TBox6 鉴权及用户手动开关锁；不自动重发操作",
+            "模式: TBox6 鉴权及用户手动车辆操作；不自动重发操作",
             "状态: \(stateText)",
             "车辆鉴权: \(isAuthenticated ? "已完成" : "未完成")",
             "最近操作: \(commandResult)",
@@ -376,6 +414,7 @@ final class BLEController: NSObject, ObservableObject {
 
     private func enteredForeground() {
         isAppInBackground = false
+        refreshEngineStartGate()
         guard central.state == .poweredOn else { return }
         if let peripheral = activePeripheral, isCurrent(peripheral) {
             switch peripheral.state {
@@ -574,7 +613,9 @@ final class BLEController: NSObject, ObservableObject {
         cancelConnectionDeadline()
         retriesSuspended = false
         isAuthenticated = true
-        setState("车辆鉴权完成，可以手动开关锁", phase: .ready)
+        setState("车辆鉴权通过，等待车辆状态", phase: .ready)
+        refreshControlAvailability()
+        refreshEngineStartGate()
         // A briefly successful discovery must not reset the retry budget: otherwise
         // a peripheral that repeatedly drops its link can reconnect indefinitely.
         stableConnectionWork?.cancel()
@@ -603,6 +644,9 @@ final class BLEController: NSObject, ObservableObject {
         nextSequence = 0
         isAuthenticated = false
         commandBusy = false
+        reportedWashRepair = nil
+        refreshControlAvailability()
+        invalidateVehicleStatus()
     }
 
     private func beginAuthentication(_ peripheral: CBPeripheral) {
@@ -661,7 +705,18 @@ final class BLEController: NSObject, ObservableObject {
             if isAuthenticated, bytes.count == 20 {
                 // Captured lock bits do not reliably match the commanded physical
                 // action. Do not promote this raw status into a lock-success claim.
-                record("收到车辆状态更新；门锁实际状态待核对")
+                let statusWord = bytes[4..<8].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+                latestVehicleStatus = statusWord
+                vehicleStatusReceivedAt = Date()
+                reportedWashRepair = TBoxCodec.isWashRepairEnabled(statusWord: statusWord)
+                refreshControlAvailability()
+                stateText = vehicleControlsAllowed ? "蓝牙连接与车辆鉴权正常" : vehicleControlRestriction
+                refreshEngineStartGate()
+                vehicleStatusExpiryWork?.cancel()
+                let expiry = DispatchWorkItem { [weak self] in self?.refreshEngineStartGate() }
+                vehicleStatusExpiryWork = expiry
+                DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: expiry)
+                record("收到车辆状态更新；实际门锁与停车挡仍需实车确认")
             }
             return
         }
@@ -676,9 +731,11 @@ final class BLEController: NSObject, ObservableObject {
         }
         guard bytes.count == 20, bytes[0] == expectedType, bytes[1] == expectedSubtype,
               sequence == exchange.sequence, exchange.response == nil else { return }
-        if case .command = exchange.kind, bytes[4] != 0x81 {
-            record("收到其他操作的应答，继续等待本次门锁指令回包")
-            return
+        if case .command(let command) = exchange.kind {
+            guard bytes[4] == TBoxCodec.acknowledgementOpcode(for: command) else {
+                record("收到其他操作的应答，继续等待本次指令回包")
+                return
+            }
         }
         // Notifications may arrive before didWriteValueFor. Wait for both; never
         // issue a second write while the first write acknowledgement is pending.
@@ -721,15 +778,70 @@ final class BLEController: NSObject, ObservableObject {
                 return
             }
             authenticationFinished(peripheral)
-        case .command(let locked):
+        case .command(let command):
             commandBusy = false
-            let action = locked ? "上锁" : "解锁"
             // These two fields are parsed by the original app; their status
             // meanings are not established, so even zero is not called success.
             let codes = String(format: "%02X/%02X", Int(response[4]), Int(response[5]))
-            commandResult = "收到\(action)指令回包，请核对实际车锁"
+            commandResult = "收到\(command.title)指令回包，请核对车辆实际动作"
             record("\(commandResult)（返回码 \(codes)）")
         }
+    }
+
+    private func invalidateVehicleStatus() {
+        latestVehicleStatus = nil
+        vehicleStatusReceivedAt = nil
+        vehicleStatusExpiryWork?.cancel()
+        vehicleStatusExpiryWork = nil
+        refreshEngineStartGate()
+    }
+
+    private func refreshEngineStartGate() {
+        engineStartAllowed = false
+        guard isAuthenticated, connectionPhase == .ready else {
+            engineStartReason = "启动前需完成车辆鉴权"
+            return
+        }
+        guard vehicleControlsAllowed else {
+            engineStartReason = vehicleControlRestriction
+            return
+        }
+        guard let status = latestVehicleStatus, let receivedAt = vehicleStatusReceivedAt else {
+            engineStartReason = "等待车辆状态更新后才能请求启动"
+            return
+        }
+        let age = Date().timeIntervalSince(receivedAt)
+        guard age >= 0, age < 15 else {
+            engineStartReason = "车辆状态已过期，等待更新后才能请求启动"
+            return
+        }
+        guard TBoxCodec.originalAllowsEngineStart(statusWord: status) else {
+            engineStartReason = "车辆回报未满足启动条件，请核对上锁状态后刷新"
+            return
+        }
+        // This reproduces the original app's check. Captured bits are not proven
+        // indicators of physical locks or gear; the UI separately requires the
+        // operator to confirm the actual locked/Park/not-under-repair conditions.
+        engineStartAllowed = true
+        engineStartReason = "启动前请确认车辆已上锁、处于停车挡且不在维修中"
+    }
+
+    private func refreshControlAvailability() {
+        vehicleControlsAllowed = false
+        guard isAuthenticated else {
+            vehicleControlRestriction = "请先完成车辆鉴权"
+            return
+        }
+        guard let washRepair = reportedWashRepair else {
+            vehicleControlRestriction = "等待车辆状态回包"
+            return
+        }
+        guard !washRepair else {
+            vehicleControlRestriction = "车辆报告洗修模式已开启，已暂停控车操作"
+            return
+        }
+        vehicleControlsAllowed = true
+        vehicleControlRestriction = ""
     }
 
     private func propertyNames(_ properties: CBCharacteristicProperties) -> String {
@@ -747,6 +859,7 @@ final class BLEController: NSObject, ObservableObject {
 
 extension BLEController: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        bluetoothPoweredOn = central.state == .poweredOn
         if central.state == .poweredOn {
             record("系统蓝牙已开启")
             retriesSuspended = false

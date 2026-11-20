@@ -11,6 +11,9 @@ on:
       - 'scripts/**'
       - '.github/workflows/build-ios.yml'
       - '.gitattributes'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:

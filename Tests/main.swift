@@ -108,7 +108,33 @@ do {
     try expect(TBoxCodec.header(type: 2, subtype: 0, sequence: .max) == [2, 0, 0xFF, 0xFF], "sequence maximum")
     try expect(TBoxCodec.lockPayload(locked: true) == [0x81, 0], "lock payload")
     try expect(TBoxCodec.lockPayload(locked: false) == [0x81, 1], "unlock payload")
-    print("PASS: \(checks) fixture checks plus validation/header/action checks; synthetic data only.")
+    let controls: [(VehicleCommand, [UInt8])] = [
+        (.unlock, [0x81, 0x01]), (.lock, [0x81, 0x00]),
+        (.stopEngine, [0x85, 0x00]), (.openTrunk, [0x83, 0x00]),
+        (.openWindows, [0x87, 0x3f]), (.closeWindows, [0x86, 0x3f])
+    ]
+    for (command, expected) in controls {
+        try expect(try TBoxCodec.commandPayload(command) == expected, "control payload mapping")
+        try expect(TBoxCodec.acknowledgementOpcode(for: command) == expected[0], "control reply opcode")
+    }
+    for minutes in stride(from: 5, through: 40, by: 5) {
+        try expect(try TBoxCodec.commandPayload(.startEngine, engineDuration: UInt8(minutes)) == [0x84, UInt8(minutes)], "start duration minutes")
+    }
+    try expect(TBoxCodec.acknowledgementOpcode(for: .startEngine) == 0x84, "start reply opcode")
+    try expectError(.invalidEngineDuration) { _ = try TBoxCodec.commandPayload(.startEngine) }
+    for invalid in [UInt8(0), 1, 14, 41, 255] {
+        try expectError(.invalidEngineDuration) {
+            _ = try TBoxCodec.commandPayload(.startEngine, engineDuration: invalid)
+        }
+    }
+    try expect(TBoxCodec.originalAllowsEngineStart(statusWord: 0x28000000), "original start gate zero nibble")
+    for lockBits in UInt32(1)...UInt32(15) {
+        try expect(!TBoxCodec.originalAllowsEngineStart(statusWord: 0x28000000 | lockBits), "original start gate rejects nonzero nibble")
+    }
+    try expect(TBoxCodec.isWashRepairEnabled(statusWord: 1 << 19), "wash repair enabled")
+    try expect(!TBoxCodec.isWashRepairEnabled(statusWord: 0x28000000), "captured wash repair clear")
+    try expect(!TBoxCodec.isWashRepairEnabled(statusWord: (1 << 18) | (1 << 20)), "wash repair adjacent bits")
+    print("PASS: \(checks) fixture checks plus validation/header/all-control/duration checks; synthetic data only.")
 } catch {
     FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
     exit(1)

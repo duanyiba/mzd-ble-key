@@ -1,0 +1,112 @@
+{
+  "scope": "Read-only reverse engineering plus isolated ARM64 instruction emulation. No Bluetooth, backend, credential access, or actual commands.",
+  "binary": "work/decrypted_ipa/Payload/OBDDigitalKey.app/OBDDigitalKey",
+  "common_transport": {
+    "service_uuid": "02F0",
+    "characteristic_uuid": "03F0",
+    "header": "02 00 sequence_hi sequence_lo",
+    "sequence": "Use current UInt16 sequence, then increment wrapping 65535 -> 0.",
+    "body": "Pass the 2-byte plaintext payload below through the existing authenticated 16-byte pack transform; append resulting 16 bytes to the 4-byte header.",
+    "frame_length": 20,
+    "write": "ATT Write Request for captured characteristic properties 0x3A; CoreBluetooth .withResponse.",
+    "response_family": "82 00 sequence_hi sequence_lo + body",
+    "response_fields": "Original decodeBleData copies value[4] into ctr_cmd and value[5] into ctr_resp. Those ivar names are confirmed in ObjC metadata.",
+    "response_evidence": "Only lock/unlock 0x81 response bytes have actual vehicle capture validation. Matching new commands to their command-code echo is supported by shared ctr_cmd structure, but their vehicle responses and physical outcomes have not been captured.",
+    "att_write_response_is_not_execution_success": true
+  },
+  "controls": [
+    {
+      "id": "engine_start",
+      "user_label": "启动发动机",
+      "dispatch_string": "start",
+      "dispatch_enum": 4,
+      "dispatch_address": "0x10021bf40..0x10021bf58",
+      "jump_target": "0x10021c408",
+      "plaintext_payload": "84 TT",
+      "time_semantics": "TT is the supplied start duration in minutes, stored as the low 8 bits. The UI passes the decimal minute string through intValue without multiplication or conversion.",
+      "verified_ui_minutes": [5, 10, 15, 20, 25, 30, 35, 40],
+      "verified_default_minutes": 15,
+      "expected_response_ctr_cmd": "84",
+      "physical_execution_verified": false
+    },
+    {
+      "id": "engine_stop",
+      "user_label": "熄火",
+      "dispatch_string": "stall",
+      "dispatch_enum": 5,
+      "dispatch_address": "0x10021bf5c..0x10021bf74",
+      "jump_target": "0x10021c360",
+      "plaintext_payload": "85 00",
+      "time_semantics": "Input time is ignored and replaced by zero.",
+      "expected_response_ctr_cmd": "85",
+      "physical_execution_verified": false
+    },
+    {
+      "id": "trunk_control",
+      "user_label": "后备箱控制",
+      "dispatch_string": "trunk_toggle",
+      "dispatch_enum": 6,
+      "dispatch_address": "0x10021bf94..0x10021bfac",
+      "jump_target": "0x10021c470",
+      "plaintext_payload": "83 00",
+      "time_semantics": "Input time is ignored and replaced by zero.",
+      "expected_response_ctr_cmd": "83",
+      "semantics_caution": "Original UI has one trunk-control action, not independent open/close commands. Its text says closing requires an electric trunk. Do not invent separate trunk-close bytes or promise physical opening/closing.",
+      "physical_execution_verified": false
+    },
+    {
+      "id": "windows_raise",
+      "user_label": "升窗",
+      "dispatch_string": "rise_window",
+      "dispatch_enum": 7,
+      "dispatch_address": "0x10021bfb0..0x10021bfc8",
+      "jump_target": "0x10021c4c0",
+      "plaintext_payload": "86 3F",
+      "time_semantics": "Input time is ignored. The original sets the second byte to fixed 0x3F.",
+      "expected_response_ctr_cmd": "86",
+      "physical_execution_verified": false
+    },
+    {
+      "id": "windows_lower",
+      "user_label": "降窗",
+      "dispatch_string": "drop_window",
+      "dispatch_enum": 8,
+      "dispatch_address": "0x10021bfcc..0x10021bfe4",
+      "jump_target": "0x10021c418",
+      "plaintext_payload": "87 3F",
+      "time_semantics": "Input time is ignored. The original sets the second byte to fixed 0x3F.",
+      "expected_response_ctr_cmd": "87",
+      "physical_execution_verified": false
+    }
+  ],
+  "engine_ui_evidence": {
+    "duration_title": "CarControl_BootTimeView.createUI at 0x10002e810: 设置启动时长(min)",
+    "duration_choices": "pickDataArray at 0x100030948 builds 5,10,15,20,25,30,35,40 string array.",
+    "default_selection": "showWithLeftBlock:withRightBlock: at 0x10002e4ac selects row index 2, yielding 15 minutes.",
+    "fixed_duration_paths": "CarControlView.sendRightCtrl at 0x100016330..0x1000163d4 uses 15 when control_enginetime equals 0; the explicit start-confirmation block at 0x100016760 also stores 15.",
+    "conversion_to_byte": "sendCtrlWithBLe:net:Time: at 0x100016b34..0x100016b48 uses intValue as Ble_Cmd time argument; Ble_Cmdmsg start branch preserves w3 and stores strb w3.",
+    "range_caution": "Native code truncates out-of-range minutes: 256 becomes 00. New input should be restricted to the verified choice list.",
+    "lock_gate": "CarControlView.sendRightCtrl at 0x100016200..0x100016220 blocks engine start when cached lock_status intValue >=1; warning is 车辆未关锁，不能执行车辆启动. Value <1 enters the start-duration/confirmation path.",
+    "confirmation": "At 0x10001648c..0x1000164a4 original app asks 是否启动车辆? and instructs not to operate during maintenance or outside parking gear; the duration picker contains equivalent caution.",
+    "gate_limit": "Captured lock bits conflict with the user-reported command ordering. The source gate must not be reinterpreted as proof the real vehicle is locked, stationary or in Park. New feature should retain explicit user confirmation and avoid claiming firmware interlocks are verified.",
+    "debounce": "sendLeftCtrl/sendRightCtrl reject clicks within approximately 3 seconds, showing 执行中，请勿连续点击. The shared sender also starts an 8-second UI wait timer. New transaction serialization is preferable to automatic re-send.",
+    "no_automatic_actions": "Do not auto-start, auto-stop, auto-unlock, or auto-replay a vehicle action on reconnect or timeout."
+  },
+  "window_and_trunk_limits": {
+    "windows": "Source command dispatcher has only rise_window and drop_window for this requested feature; both use fixed mask 3F. No separate sunroof operation was found in this dispatcher or corresponding UI strings. Status model has sr/srs fields, which does not establish the physical effect of each command-mask bit.",
+    "trunk": "showWithType at 0x1000128e0..0x1000129a0 labels 后备箱控制 and warns that closing requires electric functionality. This is a toggle/control command, not a verified unconditional open/close pair.",
+    "recommended_labels": ["启动发动机", "熄火", "后备箱控制", "升窗", "降窗"]
+  },
+  "validation": {
+    "method": "Unicorn runs original Ble_Cmdmsg ARM64 from 0x10021c274 to 0x10021c5b0, stopping before first external memcpy/crypto/ObjC call.",
+    "synthetic_cases": 144,
+    "enums_tested": [1, 2, 3, 4, 5, 6, 7, 8],
+    "time_arguments_tested": [0, 5, 15, 40, 255, 256],
+    "sequences_tested": [0, 7, 65535],
+    "assertions": "All plaintext payloads, 02/00 headers, time truncation and UInt16 sequence wrap matched disassembly-derived expected values.",
+    "all_passed": true,
+    "details": "work/reverse/protocol/additional_controls_native.json",
+    "script": "work/reverse/protocol/extract_control_payloads.py",
+    "actual_vehicle_tests": 0
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "repository": "duanyiba/mzd-ble-key",
+  "initial_build": {
+    "run_id": 44769192908,
+    "head": "91dc854caf460956f0b468ca8b4519567608cdde",
+    "result": "success",
+    "codec_fixture_checks": 384,
+    "simulator_build": "success",
+    "device_build": "success",
+    "xcode": "16.4",
+    "ios_sdk": "18.5"
+  },
+  "extended_controls_build": "pending",
+  "signed": false,
+  "vehicle_tested": false
+}

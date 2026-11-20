@@ -1,0 +1,58 @@
+MZD手机控车 1.42 — 静态分析与独立客户端进度
+日期：2026-11-19
+
+结论
+用户实测：账号已绑定车辆；会员到期后关闭提示，蓝牙开锁/关锁仍成功。
+这支持“当前已绑定车辆的本地控车路径仍然可用”的判断，不能推广为所有车辆、所有功能、重新绑定或授权永久有效。
+重复会员弹窗的调用位置尚未定位。不能把资源里的“车辆授权过期”直接认定为会员弹窗。
+
+包内证据
+应用名：MZD手机控车
+版本：1.42 / build 1
+Bundle ID：com.cxx.kt3000.jinlan
+主程序：OBDDigitalKey，arm64 Mach-O
+IPA SHA-256：3181fcfc84105545964861973a6f469dd70eed2cbad4b0f66ae98283333d886a
+LC_ENCRYPTION_INFO_64：cryptid=1；cryptoff=16384；cryptsize=28639232。
+加密覆盖主代码、方法名、类名和字符串节。抽样内容亦不可读，不能仅修改标志就得到明文代码。
+链接了 Apple CoreBluetooth。
+HomeCollectionViewCell1.nib @0x3CC9：蓝牙连接
+NewHomeSecondCollectionViewCell.nib @0xFC4：蓝牙连接
+AddVehicleNextViewCell2.nib @0x131B：到期日期:
+MineViewCell2.nib @0x11A8：到期时间:
+VehicleAuthorTableViewCell.nib @0xD7C：过期（车辆授权界面）
+细节及节表见 ipa-evidence.json。没有修改原始 IPA，也没有执行包内脚本或调用厂商服务。
+
+稳定性线索
+原 Info.plist 的 UIBackgroundModes 只有 remote-notification 和 fetch，未声明 bluetooth-central。
+按照 Apple Core Bluetooth 文档，这不具备该模式提供的后台蓝牙事件处理能力，值得作为后台掉线问题的排查点。
+仅凭这一项不能证明用户所遇问题的根因，加入该模式也不能保证常驻、不会断线或强制退出后自动恢复。
+来源：https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html
+
+账号绑定与蓝牙的关系
+可能的流程是账号绑定后取得设备标识和本地授权资料，再用这些资料对蓝牙模块进行鉴权。
+这属于待验证的模型；尚不清楚是否下发密钥、短期令牌、设备密码，或者蓝牙指令是否依赖动态挑战应答。
+当前不能直接把登录界面和蓝牙功能移植到新 App，也没有证据证明新 App 可自动继承旧 App 的绑定状态。
+
+当前工程的实际范围
+独立原生 SwiftUI/CoreBluetooth 连接诊断工程：扫描、连接、GATT 服务/特征发现、超时处理、有限重连、状态恢复和诊断导出。
+未接入账号登录、车辆绑定、设备鉴权、开关锁、启动、寻车等协议。
+不会写入车机特征、读取未知业务值或订阅未知业务通知。
+没有生成、编译或签名 IPA；当前执行环境是 Windows，没有 Xcode/iOS SDK，也未连接用户的 Mac 或真车。
+没有声称稳定性已经优于原 App。需要在用户的 Mac 完成编译，并用真机记录结果。
+
+完成控车版前仍需确认
+1. 目标模块型号、广播识别方式、服务 UUID 和读写/通知特征。
+2. 登录/车辆绑定如何形成蓝牙授权，授权资料的合法获取/更新方式。
+3. 握手、挑战应答、密钥或会话资料的生命周期。
+4. 各控车动作的报文、校验、序列号、设备响应及状态验证方式。
+5. 断线后是否需要重新鉴权；超时是否代表失败或结果未知。
+
+指令可靠性要求（待协议明确后实现）
+同一连接串行发送，限制重复点击；有协议规定的事务标识时按该标识关联响应。
+GATT 写入成功只表示传输层接受，不代表门锁执行成功。
+开锁、启动等操作发生超时应标注“结果未知”，先查询实际状态，不能默认自动重发。
+只对协议明确允许重试的幂等操作做有限重试。
+
+下一步
+见“手机蓝牙日志采集.txt”。先保存原 App 成功连接/开锁/关锁的完整会话，定位协议与鉴权。
+抓包能帮助观察实际通信，但应用层加密、动态令牌或厂商授权仍可能需要协议资料才能实现新客户端。

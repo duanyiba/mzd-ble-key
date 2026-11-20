@@ -1,0 +1,793 @@
+{
+  "syntheticOnly": true,
+  "seed": 2026112003,
+  "source": "Verified offline Python tbox_codec.py; all inputs generated synthetically",
+  "transforms": [
+    {
+      "key": "20dc503c55790e31f12c4b3c712bd2a9",
+      "block": "2bed7dce1036d434ec821bdd2945d42a",
+      "expected": "7e77fae7e83403b6f963960cf22d2153"
+    },
+    {
+      "key": "c848906c853f340a49e0d5447ceb519b",
+      "block": "d4e7c06cc66cace6172447060b8a9f04",
+      "expected": "7fdc96c7845b38915de38d571a0aee0f"
+    },
+    {
+      "key": "bf60e5411757d479903760348fb4d6d9",
+      "block": "6d486f45e64b9c20d77d51987089e31d",
+      "expected": "d599e583082a8eb3f901e0e1a439064f"
+    },
+    {
+      "key": "0d9ba4bbd35cc7bb9e63f88746caeac4",
+      "block": "c84268c2a6fe4e2a65f4624bf587e237",
+      "expected": "58f7afd8c919425271198b9d65ad5ee0"
+    },
+    {
+      "key": "c8fa9d620fb690403ee1cbad1ff4c712",
+      "block": "01671b2a3cd1b368fb657827b8b8fdb8",
+      "expected": "d4685c19ce0361fcbee63be5bb6d9c32"
+    },
+    {
+      "key": "37a3a060a76de965ed8d06b78934580b",
+      "block": "9f149fca1ccc97ae85f0273dcdc853de",
+      "expected": "6160c47f87406ca0ceaf8a78a79badfb"
+    },
+    {
+      "key": "8951b96b52a1c2126518cf1eb8bd4de2",
+      "block": "f759aa3e8a2c31898414a7b107ec301e",
+      "expected": "cbd0a0721e0ac526c3b689f71dc3f94f"
+    },
+    {
+      "key": "462eac2bd382b3f88eae829d356fda52",
+      "block": "4c2669f3a63db0fc0f6d66bf395cdd66",
+      "expected": "36bc480b39a1fbdb0858f84411a95313"
+    },
+    {
+      "key": "b7e23c876e9a6b9416b1f89f80edcb51",
+      "block": "e23c1b784c9188dedd157ec5c6a30825",
+      "expected": "81293683a819022f47ed80bd1a334bee"
+    },
+    {
+      "key": "f62903bf506265fc4be1cf58a3743336",
+      "block": "116adae0c7f6ccb382b13f0554ac8f9d",
+      "expected": "379cdd4b917d4048ff3dcc72cd59daf2"
+    },
+    {
+      "key": "74277b64b8ff8f50b885669506a0e54b",
+      "block": "5e8ed8abfbb623bc2347418e3718b163",
+      "expected": "97e4bafa9f777ebc2c8c5603d51bba38"
+    },
+    {
+      "key": "eab93daeea24d0200c4864d0b53e1dde",
+      "block": "a5cd4fe602e09937ea1d141e3898b8f6",
+      "expected": "e1d5c3394e39ee9b8251f02cc00a0431"
+    },
+    {
+      "key": "b4f38f7858d78726755ffc29d99c083d",
+      "block": "0fa467e71e789d59d75d02a421309beb",
+      "expected": "5bdffd1ef7252c2dc3acb6ace13f7975"
+    },
+    {
+      "key": "71583d8d049b8da5ac793e11d45a473f",
+      "block": "943f828607d4601cac63f9429b0629a8",
+      "expected": "4a30057f880e318a07e359b953c2f4f8"
+    },
+    {
+      "key": "9e701f5eb79039d3a134a2215f0546af",
+      "block": "09ae4e71d45089bbdfc2ae1e8e87f8f6",
+      "expected": "39db695cc0fee90d4dfc1796cf9b514f"
+    },
+    {
+      "key": "1b3fa917f5b4ab18c814ad9f0a6a20e0",
+      "block": "c7a280ad3c8bf917a2283bfd1d962bb0",
+      "expected": "54c9ee7966482b9bc1eaf49eedb974e1"
+    },
+    {
+      "key": "6e56123a58cfc744402f46d8eea4b2cd",
+      "block": "e650d97faf09a9d2638dbd0249104d06",
+      "expected": "d4e89ab0dad6be85fd487f37540e446f"
+    },
+    {
+      "key": "da52a2cfe518477bf10c771e435eef07",
+      "block": "b7e6feb07767574e7d7baef3d3831c27",
+      "expected": "60558f6af6f55108174833375635d1bb"
+    },
+    {
+      "key": "40072f34a9ba50b3003c16187006e765",
+      "block": "cf8777299de6c8f1b5d313a89de0b491",
+      "expected": "cb628da53dd036805623d0b044eed7e6"
+    },
+    {
+      "key": "ca34ce9365ccf44675256f6ad5149bf6",
+      "block": "f1af58d499d49e27520014ab0d7f3a7d",
+      "expected": "65db88ce260bcba424a7728d46012e8a"
+    },
+    {
+      "key": "4951561f839cfc6c61a6d4f077e7c50f",
+      "block": "4adb8979d196f9aa648895ea93884d9e",
+      "expected": "7b1a29877758ab6dd4d09c8d027bdb20"
+    },
+    {
+      "key": "5697af1a6cfb88c7cb72375194ec76fd",
+      "block": "8397c2690ea54de2714343c4e0989278",
+      "expected": "28b9a21b6138202b62b47644e44883db"
+    },
+    {
+      "key": "0167994b968587eda9468915b3b3680a",
+      "block": "0974407476c3bfbddb081c3fab88a000",
+      "expected": "903918611686d7c308a2e09e30d707c3"
+    },
+    {
+      "key": "883a7f09e1cda50a20c7996032e54745",
+      "block": "56a4fe6a784dae0833bc085e04f82171",
+      "expected": "65ce226a16f2719097e2e44a8fc7e071"
+    },
+    {
+      "key": "f81958a3eae49122bb80c3fe3f3a10d0",
+      "block": "a0a88970474b19231eed2d8af098e7dd",
+      "expected": "7666a6748cff53b5eda0ce8d26f3897e"
+    },
+    {
+      "key": "40481de9a86ff0db60a39b0d759a37de",
+      "block": "317c45c1ee6a8f7819a849fb7c02817b",
+      "expected": "a367bd9384f3c8922a6fd3e72687370d"
+    },
+    {
+      "key": "3112a6f57d4b6b2d674eab6350db79a6",
+      "block": "550760e3d2b1766ecd97500468c2ebd0",
+      "expected": "5a36578d5efe36f82d2ab2b2d5e025b3"
+    },
+    {
+      "key": "28476d43ec1a8024ec1281e24c2c5607",
+      "block": "612986f17c40ac17f53b4fb651695102",
+      "expected": "6a3a32ae28341d59dcc5e16529c14bbc"
+    },
+    {
+      "key": "c1ba378fd6d38c3cf14134c2ac1268de",
+      "block": "8fda6afdf1b3aa0be42606ac07791384",
+      "expected": "98f84a0fd6367669c34d70102e0685b5"
+    },
+    {
+      "key": "0bf6e894057127e48f90bb1cb7d97a8d",
+      "block": "e48255987ba13489338e8f22e10f73a5",
+      "expected": "5844a46b0395ebc1186ec4812686b9e5"
+    },
+    {
+      "key": "a866a542c9c6a4f0edb821bfb6dbd017",
+      "block": "eb0e1ea87cf62a1cc9cd7e01a682f485",
+      "expected": "dbe89423370e85c2b0fb7b25db58620f"
+    },
+    {
+      "key": "caee423bae8026adbba3657830148b4e",
+      "block": "886a6dc51851c949ca1848d10ef6e27d",
+      "expected": "8cdc8ba7558cd8bf8f8457b6467ba227"
+    }
+  ],
+  "contexts": [
+    {
+      "key": "422ff4842abd9dd42c0aa93c43a52a76",
+      "challenge": "8269863facb558d300cb5ad6eda402b6",
+      "previousState": 0,
+      "derivedKey": "08df5d200c8463a22d82fcf48dd94ec1",
+      "initialState": 293893456,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "9d0b8fcf7b4f1da5f04eea9ea1a8f77f",
+          "stateAfter": 1735499368
+        },
+        {
+          "payload": "ab",
+          "expected": "f6bd9460e8d4d9ba8a68b045613dc810",
+          "stateAfter": 1938281088
+        },
+        {
+          "payload": "537d",
+          "expected": "fdfff2d1c609cb14c39cfecd9b5a41ce",
+          "stateAfter": 981299608
+        },
+        {
+          "payload": "2a82a5ec4b",
+          "expected": "de76f2380bb4c06e1d9ceddbb88a5d49",
+          "stateAfter": 359979952
+        },
+        {
+          "payload": "bee8f040396d807d",
+          "expected": "578d1d115095d7703d8110162ab064bc",
+          "stateAfter": 1400664264
+        },
+        {
+          "payload": "26054baead832fcc2c44a54bf11f",
+          "expected": "318f6a10c5418f719a68a4d9dd315094",
+          "stateAfter": 185503968
+        }
+      ]
+    },
+    {
+      "key": "fa431e0d96167b4b898c38b34322511b",
+      "challenge": "959b6d5cdda6bb8c1696d4dea3e28a4f",
+      "previousState": 3576607679,
+      "derivedKey": "75d1b4304770d22b528df8d2f2f7a4c3",
+      "initialState": 4031515133,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "18d2029d72a1291debec1ff6962ad6c3",
+          "stateAfter": 906460085
+        },
+        {
+          "payload": "81",
+          "expected": "eacb0e2314769fb00aa0e2dab8ea2280",
+          "stateAfter": 1863871597
+        },
+        {
+          "payload": "d80b",
+          "expected": "5d70d58d98cbfb1d8287a97648e9a976",
+          "stateAfter": 584039461
+        },
+        {
+          "payload": "1101e032c1",
+          "expected": "2d0dd0360bdba3e159d60b8a569960b0",
+          "stateAfter": 364530397
+        },
+        {
+          "payload": "8c293fbca23aef7c",
+          "expected": "05953d1e1283dbf2f9c79ceecff2d9ae",
+          "stateAfter": 891353237
+        },
+        {
+          "payload": "d399f6c35d6f9bcf630435d469c4",
+          "expected": "680ee0774a83c4fa5b7026507524d687",
+          "stateAfter": 1921557837
+        }
+      ]
+    },
+    {
+      "key": "6559580e409367cbd922f340271c9ec1",
+      "challenge": "0c4a0fa2440fa55fe163291196cf3bb6",
+      "previousState": 2892141166,
+      "derivedKey": "a70b7ac45a4a3ab0f5f49788f8ffeea7",
+      "initialState": 3641478681,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "75b20427768865713eb30d487a6d4e22",
+          "stateAfter": 437839697
+        },
+        {
+          "payload": "bc",
+          "expected": "e4c06ff21a7fa1a32baa8dbfdfe6dd9a",
+          "stateAfter": 197144457
+        },
+        {
+          "payload": "7192",
+          "expected": "8c2a314fc0b36b576c73ad712606690b",
+          "stateAfter": 177292993
+        },
+        {
+          "payload": "8c8b3c74fb",
+          "expected": "184babac363f0ecc1604bf4ed19df9f1",
+          "stateAfter": 1511460089
+        },
+        {
+          "payload": "8e621528ecb66aa0",
+          "expected": "eb87007c34ee728955f30587a004c9c5",
+          "stateAfter": 140010033
+        },
+        {
+          "payload": "7334a31f69887ec38c81eeb4e80d",
+          "expected": "75d673aa3d5e7042215d89222aca323a",
+          "stateAfter": 1096296041
+        }
+      ]
+    },
+    {
+      "key": "8579bfae27aff885d311f345560fc1aa",
+      "challenge": "946e65fdd24c009d9d69415b7084e051",
+      "previousState": 415227869,
+      "derivedKey": "b47a789ccabc6fe52a592b4a7e9ade6f",
+      "initialState": 253433427,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "473d33938947a6fa3ca9fd87746f79f0",
+          "stateAfter": 984939723
+        },
+        {
+          "payload": "6e",
+          "expected": "ddab905f937b6be2931f765b7468f7ea",
+          "stateAfter": 1726364227
+        },
+        {
+          "payload": "2415",
+          "expected": "0ae4c24e1a4c175f238b669bcacb7546",
+          "stateAfter": 375566011
+        },
+        {
+          "payload": "353ca20907",
+          "expected": "bbcdbd2692f857c72f4bfbcf3109ed25",
+          "stateAfter": 846871091
+        },
+        {
+          "payload": "6d4147145c554087",
+          "expected": "47e6fbb761b7882192426d720cf4d983",
+          "stateAfter": 1117306027
+        },
+        {
+          "payload": "1a8255f3b0c308d0a0c8939d81f5",
+          "expected": "0410caa217a980153731fbc9e2455cc6",
+          "stateAfter": 331748899
+        }
+      ]
+    },
+    {
+      "key": "aca1223f22877f31ad1d353864415c43",
+      "challenge": "7629521bf9664cba9025949d64988d75",
+      "previousState": 963452568,
+      "derivedKey": "c408ad7e452feec09414280d91f6bf59",
+      "initialState": 1468622532,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "2009033dcb9ea41c0f70439d18544fde",
+          "stateAfter": 2039269980
+        },
+        {
+          "payload": "d4",
+          "expected": "acba834df512752d933d076ae6f851f7",
+          "stateAfter": 838207732
+        },
+        {
+          "payload": "78ee",
+          "expected": "cd3b93f06dbb1d1474f990b7f574d9fc",
+          "stateAfter": 373654156
+        },
+        {
+          "payload": "996605acbe",
+          "expected": "0bf01254d2c234968aac0943efa28852",
+          "stateAfter": 531076900
+        },
+        {
+          "payload": "2727db6560e724f5",
+          "expected": "fa7e85052b634eb464d26b2076e3e09d",
+          "stateAfter": 1953801916
+        },
+        {
+          "payload": "fe8526009c741a93624416dad4c6",
+          "expected": "b738b886d642a6a04eee1c172dc9e9b0",
+          "stateAfter": 1638994260
+        }
+      ]
+    },
+    {
+      "key": "627551268e558320cd36273a431000de",
+      "challenge": "0891ae1324b621c35ea4fbd37f2bae84",
+      "previousState": 3095607563,
+      "derivedKey": "1269fa825b17f62b22293b85fcb5dc5d",
+      "initialState": 3519701835,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "e5992175f4bd2a227c03d9a0d17cf699",
+          "stateAfter": 24244419
+        },
+        {
+          "payload": "97",
+          "expected": "cba62a28d75bf2aab0be0715e2cf4470",
+          "stateAfter": 1121891643
+        },
+        {
+          "payload": "0d03",
+          "expected": "1917911d6d24f004a6d2e216bdcc9f7c",
+          "stateAfter": 346067123
+        },
+        {
+          "payload": "c8da0a2317",
+          "expected": "2c18d41b6e08f9f3d8718d75c38d24e4",
+          "stateAfter": 2070111019
+        },
+        {
+          "payload": "12eea33a35d7e7ae",
+          "expected": "ad88927797f5801b8ca54967362daa83",
+          "stateAfter": 695143587
+        },
+        {
+          "payload": "efb7b640c5c429bb336df24e8cb6",
+          "expected": "4976b97e762b52289fa46420425f31cc",
+          "stateAfter": 371682587
+        }
+      ]
+    },
+    {
+      "key": "b67cd5d9626f354ae2f0109453530f75",
+      "challenge": "03198957271c187f227425c20551d316",
+      "previousState": 2576191987,
+      "derivedKey": "a1190cb9340d68c87461d0d1e52984fc",
+      "initialState": 3536170582,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "1866a46fa18f65ed7b0cc64fae5258b4",
+          "stateAfter": 901001774
+        },
+        {
+          "payload": "42",
+          "expected": "1be91c79799f8ba6df0fa5f417810252",
+          "stateAfter": 885283078
+        },
+        {
+          "payload": "f2c5",
+          "expected": "59c8a54814e70a4d4e870bcc45fe12fd",
+          "stateAfter": 1478984414
+        },
+        {
+          "payload": "3677c356d4",
+          "expected": "2c117595758b8114c32800a921ea7ce6",
+          "stateAfter": 282791862
+        },
+        {
+          "payload": "23b5774d00e533c3",
+          "expected": "40a5a05346c2b871d65784ebd484bc34",
+          "stateAfter": 103309198
+        },
+        {
+          "payload": "b57da7a88a3031d9858e0480f227",
+          "expected": "c3c8101c99b75db70f63b3cc0c28f6dc",
+          "stateAfter": 321180262
+        }
+      ]
+    },
+    {
+      "key": "80954dfbcfa1cf58ccca1e4dfcf9630e",
+      "challenge": "dcc0455db71f0a9b18b7140bcaeca27b",
+      "previousState": 1679825150,
+      "derivedKey": "5a23b4d4d3487feedca32342b8658af2",
+      "initialState": 454415757,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "7db5b70111d708fa9a485546a07a4c22",
+          "stateAfter": 766323013
+        },
+        {
+          "payload": "40",
+          "expected": "903c840b8aafbf641c00cbad0a1271ae",
+          "stateAfter": 1928608765
+        },
+        {
+          "payload": "0b33",
+          "expected": "4c3510b0f2c63cd2b49aface08af7f15",
+          "stateAfter": 994307509
+        },
+        {
+          "payload": "841dc83301",
+          "expected": "8ebeef25cbd59d26ed987c4730866bac",
+          "stateAfter": 758193773
+        },
+        {
+          "payload": "1262fda72138dd04",
+          "expected": "387a73e59bb5fca7c163cb83b3fb2fd7",
+          "stateAfter": 1359785509
+        },
+        {
+          "payload": "3a0936eb67bce7e78c93ce613428",
+          "expected": "72df48c4f844643c49ef146a601303fd",
+          "stateAfter": 207846621
+        }
+      ]
+    },
+    {
+      "key": "57ecb1996afc862fcddb5de4d211831b",
+      "challenge": "86ea9c1a4f0f6640a342deca042185cd",
+      "previousState": 137629430,
+      "derivedKey": "534073656e7c1f0d9626e7bc6707b1a6",
+      "initialState": 1108814252,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "241a7ea632368c26fa785d4e8f8a995e",
+          "stateAfter": 216203844
+        },
+        {
+          "payload": "25",
+          "expected": "ab52e52a0c5afacff7cef40648ba0b70",
+          "stateAfter": 638473692
+        },
+        {
+          "payload": "718d",
+          "expected": "119ad7d6b3941576b453ac967ebb9b49",
+          "stateAfter": 883786868
+        },
+        {
+          "payload": "6855b6b5a9",
+          "expected": "3041776d129ea75afb8b136797d77dea",
+          "stateAfter": 1644228108
+        },
+        {
+          "payload": "8cb333ec54b2464d",
+          "expected": "4acb3d96d17c71b387ec3c7e614d3af5",
+          "stateAfter": 1928655524
+        },
+        {
+          "payload": "d177e30f64bfde4b896cb3414ca9",
+          "expected": "6b2119cc9bb207805d9fd66436020e3a",
+          "stateAfter": 295825980
+        }
+      ]
+    },
+    {
+      "key": "9bebad1825f837b9baa9be87a9fa5379",
+      "challenge": "eaade2e455b7b18d93d2e0914fb68592",
+      "previousState": 3970154241,
+      "derivedKey": "58c79e4d4a0ed9bca96f8a4987563b57",
+      "initialState": 2202748075,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "d2965f95b0b67687ec602f994eab60dd",
+          "stateAfter": 1463918115
+        },
+        {
+          "payload": "76",
+          "expected": "e4661bf446a5c1cce699ec11f4ca32de",
+          "stateAfter": 109751963
+        },
+        {
+          "payload": "faff",
+          "expected": "5487cc0daf96069823971e881b41e607",
+          "stateAfter": 65426963
+        },
+        {
+          "payload": "b4512dece9",
+          "expected": "a1e1736141ed6bf00d4826f7ea881bcc",
+          "stateAfter": 506492043
+        },
+        {
+          "payload": "2a286a48d01d703c",
+          "expected": "65185e7e6373b761f9a2cbea9641f383",
+          "stateAfter": 1742793219
+        },
+        {
+          "payload": "f133dc2cf1afbf49c0a2e5b3fdc3",
+          "expected": "6d69dd42f7ea2ffd3b5b169480b35916",
+          "stateAfter": 244029051
+        }
+      ]
+    },
+    {
+      "key": "bb979b0e0bcb0490e477d82efb3bd2a5",
+      "challenge": "95b8d053a6e57ad8508f6d9203d762a2",
+      "previousState": 2720103961,
+      "derivedKey": "bda5d7e8470790d4528cf2bae636abf4",
+      "initialState": 2922215082,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "6aa21a73220ff9e571e3051dfb3daab5",
+          "stateAfter": 1109012738
+        },
+        {
+          "payload": "81",
+          "expected": "ee705444c1783c1421561b7b9cdbc508",
+          "stateAfter": 266919514
+        },
+        {
+          "payload": "1458",
+          "expected": "9d5f10af3c0257ac63fdca59fb6658c5",
+          "stateAfter": 1837424306
+        },
+        {
+          "payload": "e09d35a2f4",
+          "expected": "6b33c6a21f777ffa760f2a52009a9ecc",
+          "stateAfter": 1457885706
+        },
+        {
+          "payload": "aa5e31cee2f7f699",
+          "expected": "698d5debb95a169469f885468a01c3b6",
+          "stateAfter": 596531298
+        },
+        {
+          "payload": "4ea7def8c71c3cc9decc28d84ec5",
+          "expected": "2ddcb13ee18419d17745beed0a5abc0a",
+          "stateAfter": 1812894138
+        }
+      ]
+    },
+    {
+      "key": "d5c19902845a0516eb891a6761e0e633",
+      "challenge": "a78909ea60f044c5aa8612185cbfccba",
+      "previousState": 445584800,
+      "derivedKey": "3434e41bb629103c2420c80551ba8c06",
+      "initialState": 1230912443,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "66c9d0141b5f488a9a287d13d087281b",
+          "stateAfter": 498755379
+        },
+        {
+          "payload": "ea",
+          "expected": "8edfd8fedd5a5bd3a1530b6f4977f7c8",
+          "stateAfter": 1443989931
+        },
+        {
+          "payload": "62d5",
+          "expected": "6261d25fa9a17eb377f314ff5ad57ada",
+          "stateAfter": 1240171299
+        },
+        {
+          "payload": "69ace567f2",
+          "expected": "76ea244b30b87a45e6fe3d9bac3fc4c0",
+          "stateAfter": 2112631707
+        },
+        {
+          "payload": "d7616d1642f10368",
+          "expected": "9c4a5c7aceff08ac62048d7fa3f5e604",
+          "stateAfter": 726891283
+        },
+        {
+          "payload": "5bd125dfbf6973f089073cd1d685",
+          "expected": "1a5d1e057efefde0571484af9057d896",
+          "stateAfter": 930953611
+        }
+      ]
+    },
+    {
+      "key": "0fe6d5abdb3ce05d42d4c89b479cd7e0",
+      "challenge": "ce8a22b593afba45f39c8dfbadf8a6f4",
+      "previousState": 1961258314,
+      "derivedKey": "2c3258f406be07c6df915146d8fa2f3c",
+      "initialState": 1409233598,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "305bbef95f0723b99163447284e61459",
+          "stateAfter": 1581046678
+        },
+        {
+          "payload": "1b",
+          "expected": "2d2256388b1c0dd6992745b0a1b76fc2",
+          "stateAfter": 1354483566
+        },
+        {
+          "payload": "2e40",
+          "expected": "5e2386551b9fc205fcc976db09db094c",
+          "stateAfter": 1677809222
+        },
+        {
+          "payload": "141e3ae234",
+          "expected": "a3f1429fee0048bb0317972dad32dd0d",
+          "stateAfter": 1876879390
+        },
+        {
+          "payload": "6565708f79493dc5",
+          "expected": "e56d02496b0028f1eb6e1bff1d252c52",
+          "stateAfter": 150068470
+        },
+        {
+          "payload": "4789249e196d284937058863a3dd",
+          "expected": "5a1283c3cb6c7d164969eefa608ed241",
+          "stateAfter": 1310954702
+        }
+      ]
+    },
+    {
+      "key": "00fb6970104a54fae73351cf8d79e9b9",
+      "challenge": "b44f33f9cc9784d6886daf85869a929d",
+      "previousState": 572513253,
+      "derivedKey": "f4ee2d3412d04ce6c1e43f9c0ed94f3d",
+      "initialState": 1399300068,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "02cddd316d0d8a2be69ace93a979124c",
+          "stateAfter": 898959228
+        },
+        {
+          "payload": "a2",
+          "expected": "169988b607f388ebbad4c59643632fae",
+          "stateAfter": 1088735764
+        },
+        {
+          "payload": "935d",
+          "expected": "b1d922122a04cde0f9ffc6ab788cb03e",
+          "stateAfter": 367478700
+        },
+        {
+          "payload": "1c24029807",
+          "expected": "2819a7dcf8e0733c98e93f7e05e2e787",
+          "stateAfter": 181985348
+        },
+        {
+          "payload": "7c3a5e65728a682a",
+          "expected": "414039f5190932d5e155196151b24d89",
+          "stateAfter": 891417564
+        },
+        {
+          "payload": "36dad778f7911e9e98d0ee7a4864",
+          "expected": "cc188adad1bcbbce0a8d653b656948ab",
+          "stateAfter": 584508020
+        }
+      ]
+    },
+    {
+      "key": "f07f70bb8379a0624266c86209b023e5",
+      "challenge": "6a1d7ab439bb6bc67beb177ff35588b7",
+      "previousState": 2669184855,
+      "derivedKey": "0bcf4e38c1e3ca5f180440b8507fc22d",
+      "initialState": 4192444225,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "4c324a784ae7d6a0eb578afc4eddd055",
+          "stateAfter": 1431041401
+        },
+        {
+          "payload": "c9",
+          "expected": "d2b26589aeacbca950fc7a1cff346612",
+          "stateAfter": 926014129
+        },
+        {
+          "payload": "619e",
+          "expected": "16a87ccc0fe6be6e7398c8f8dc1eeab5",
+          "stateAfter": 1104686825
+        },
+        {
+          "payload": "2f4772dd06",
+          "expected": "32c67ce5b9c037dfd8753db02b7b3da3",
+          "stateAfter": 16634401
+        },
+        {
+          "payload": "426dc9a64bba2c74",
+          "expected": "e19fafe1e642710204266c8fe607817c",
+          "stateAfter": 492676185
+        },
+        {
+          "payload": "77ffab7155859d7b3451ac96e4ee",
+          "expected": "96a8d872cac42ba00a8af9efc3f5981e",
+          "stateAfter": 3048849
+        }
+      ]
+    },
+    {
+      "key": "0c2633e20a37db8a096b0aebc66484ab",
+      "challenge": "a3982cbfb9cd84f5d900c33ca457d353",
+      "previousState": 4027006736,
+      "derivedKey": "a009a27f9f140eb7117b2e6580484b20",
+      "initialState": 3891482431,
+      "packs": [
+        {
+          "payload": "",
+          "expected": "09796e7cd62848d0558dc51f2f62552c",
+          "stateAfter": 2145773367
+        },
+        {
+          "payload": "b4",
+          "expected": "41330fc786e64fc9540650e236c1e17c",
+          "stateAfter": 564430383
+        },
+        {
+          "payload": "544c",
+          "expected": "6a7b0f46511a43a5b81668b16b7dbbb3",
+          "stateAfter": 1271467047
+        },
+        {
+          "payload": "643fbbd2f2",
+          "expected": "0f22958f6920310b0a82223da568d7f4",
+          "stateAfter": 977885471
+        },
+        {
+          "payload": "1d0e94a05bd09160",
+          "expected": "745a3847dfab5c48f82fd980db6cdd3d",
+          "stateAfter": 905399575
+        },
+        {
+          "payload": "3c978827a25b6b0635fce9c38be5",
+          "expected": "dc0e3db4c7236042f6756815da419654",
+          "stateAfter": 1409337359
+        }
+      ]
+    }
+  ]
+}

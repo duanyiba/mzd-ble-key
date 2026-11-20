@@ -1,0 +1,46 @@
+{
+  "authentication_matches_capture": true,
+  "command_count": 3,
+  "commands": [
+    {
+      "time_local": "2026-11-20 19:21:15.383000",
+      "decoded_action": "解锁",
+      "checksum_valid": true,
+      "previous_user_report": "解锁",
+      "agrees_with_previous_order": true
+    },
+    {
+      "time_local": "2026-11-20 19:21:19.734000",
+      "decoded_action": "上锁",
+      "checksum_valid": true,
+      "previous_user_report": "上锁",
+      "agrees_with_previous_order": true
+    },
+    {
+      "time_local": "2026-11-20 19:21:39.253000",
+      "decoded_action": "解锁",
+      "checksum_valid": true,
+      "previous_user_report": "解锁",
+      "agrees_with_previous_order": true
+    }
+  ],
+  "scope": "离线校验现有报文；未连接车辆，未验证物理门锁动作，也未验证新会话。",
+  "secret_fields_in_report": false,
+  "fresh_zero_state_auth_ciphertext_matches_capture": true,
+  "implementation": [
+    "Local binding import and Keychain storage",
+    "Bound advertising identifier filter",
+    "Challenge-response authentication",
+    "Manual unlock and lock",
+    "One outstanding command; write acknowledgement plus matching reply",
+    "No automatic replay of timed-out commands",
+    "Bounded automatic reconnection"
+  ],
+  "build_and_runtime": {
+    "swift_syntax_parse": true,
+    "xcode_build": false,
+    "cloud_workflow_executed": false,
+    "ipa_created": false,
+    "vehicle_tested": false
+  }
+}

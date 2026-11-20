@@ -1,3 +1,65 @@
-# 蓝牙车钥匙
+# 蓝牙车钥匙 · 本地门锁工程
 
-本仓库用于已绑定车辆的本地蓝牙客户端构建。正在上传已检查的源码；车辆密钥及个人签名资料不进入仓库。
+这是针对已绑定 TBox6 车辆的独立 iOS 客户端源码，最低支持 iOS 16。已接入本地绑定导入、蓝牙扫描与连接、车辆鉴权、开锁和上锁，以及有限自动重连和诊断导出。界面不包含会员到期弹窗；使用已有车辆绑定完成鉴权，不创建或更改车辆授权。暂未提供发动机、车窗等其他控制功能。
+
+2026-11-20：已分析可解密的原 App，并用用户实际偏好文件中的绑定资料离线核对已采集会话：鉴权吻合，三条指令依次为“解锁 → 上锁 → 解锁”，校验均通过。此结果只验证已有报文与算法的一致性，没有验证新会话或车辆物理动作。工程中不附带用户真实密钥、偏好文件或蓝牙抓包。
+
+**当前尚未执行 Xcode 编译、签名、安装或新客户端实车测试，也没有可直接安装的已签名 IPA。** 以下工作流为后续构建准备；构建通过也不能证明蓝牙稳定性。`analysis/` 中旧文档是此前阶段记录，其中“原程序仍加密”“尚未还原协议”等内容已被本次进展更新。
+
+## Windows 用户：在自己的云端 macOS 构建
+
+工程附带 GitHub Actions 工作流 `.github/workflows/build-ios.yml`。向 `main` 分支推送 App、Xcode 工程、测试、构建脚本、此工作流或 `.gitattributes` 的变更时自动构建，也保留手动运行入口。它使用 macOS 构建机，先运行合成协议用例，再编译模拟器和真机目标，最后生成**未签名 IPA**。流程不需要 Apple 账号、证书、车辆绑定或 GitHub 自定义 secrets，也不进行签名。[GitHub 工作流触发说明](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+
+1. 在自己的 GitHub 账号建立私有仓库，把本工程的内容放在仓库根目录：`VehicleBLE.xcodeproj`、`VehicleBLE/`、`Tests/`、`scripts/`、`.github/`、`.gitattributes`、`.gitignore` 和本 README。注意包含以点开头的 `.github` 目录；不要把整个工作目录或车辆资料上传。
+2. 将工程提交到 `main` 分支后，在 **Actions → Build unsigned iOS app** 查看自动启动的构建。也可点 **Run workflow** 手动重跑；工作流必须位于仓库默认分支才会出现该入口。如果默认分支不是 `main`，请相应调整工作流的 `push.branches`。[GitHub 手动运行说明](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+3. 等待各步骤成功后，在该运行页面的 **Artifacts** 下载 `VehicleBLE-unsigned-运行编号`。其中有 `VehicleBLE-unsigned.ipa`、SHA-256 校验文件及 Xcode/SDK 构建信息。产物保留 7 天，不发布 Release。
+4. 未签名 IPA 不能直接装进普通 iPhone。需要在自己的签名环境中完成签名和描述文件配置，再安装测试；下节给出 Mac/Xcode 路径。云端编译解决的是没有本地 Mac 的编译问题，签名仍是后续步骤。
+
+也可在已经建立并上传源码的仓库中使用 GitHub CLI 手动触发和查看进度：
+
+```powershell
+gh workflow run build-ios.yml
+gh run watch
+```
+
+GitHub 官方提供 `macos-15` runner。私有仓库运行会使用账号的 Actions 额度，超额可能计费；启动等待和可用 Xcode 版本由构建镜像决定，实际版本会写入构建信息。[GitHub runner 说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+## 有 Mac 后：编译、签名和安装
+
+安装完整 Xcode 及 iOS SDK，在终端进入本工程目录：
+
+```bash
+bash Tests/run-codec-tests.sh
+bash scripts/check-build.sh
+bash scripts/build-unsigned.sh
+```
+
+第一步运行不含真实车辆资料的协议合成用例；第二步检查模拟器目标编译；第三步使用 `iphoneos` SDK 构建真机 `.app`，将其放入 `Payload/VehicleBLE.app` 后打包到 `build/UnsignedExport/VehicleBLE-unsigned.ipa`。这里关闭签名，没有生成可安装的分发包。模拟器编译不验证真实蓝牙。
+
+直接真机调试：用 Xcode 打开 `VehicleBLE.xcodeproj`，在 target 的 **Signing & Capabilities** 选择自己的团队和唯一 Bundle Identifier，连接 iPhone、启用 Developer Mode，选择该手机后运行。使用独立 Bundle ID，不覆盖原 App。[Apple 真机分发与安装说明](https://developer.apple.com/documentation/Xcode/distributing-your-app-to-registered-devices)
+
+需要已签名 IPA 时，先用 Xcode 的 Archive / Distribute App 选择适合自己设备的导出方式，取得该 Xcode 版本生成的 `ExportOptions.plist`，再运行：
+
+```bash
+TEAM_ID=ABCDE12345 BUNDLE_ID=com.yourname.vehicleble \
+  bash scripts/build-ipa.sh /绝对路径/ExportOptions.plist
+```
+
+脚本使用自动签名，归档位于 `build/VehicleBLE.xcarchive`，导出位于 `build/Export`。开发或 Ad Hoc 真机分发需要适用的签名证书及私钥、匹配的 App ID/描述文件，且目标 iPhone 的设备标识（UDID）必须注册并包含在相应描述文件中；Ad Hoc 还需具备对应 Apple Developer Program 资格。证书和私钥留在自己的签名环境，无需交给此工程或云端无签名工作流。[Apple Ad Hoc 描述文件要求](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/)
+
+## 导入绑定并使用
+
+安装后，点 **导入绑定文件**，从 iPhone 文件选择器选取原 App 的偏好 `plist`，或只含允许字段的 `binding.json`。JSON 使用 `format_version` 为整数 `1`、`bt_code` 为 32 位十六进制字符串、`dev_name` 为十进制设备标识字符串，`car_role` 可选。设备标识建议写为字符串，避免 JSON 工具的大整数精度损失。不要把真实字段填进源码或测试数据。
+
+App 仅提取蓝牙密钥、设备标识和可选车辆角色，持久化到此 iPhone 的 Keychain；不导入原账号登录资料，不通过 iCloud Keychain 同步，也不将密钥或业务报文写入诊断。原始导入文件仍由用户保管，导入不会自动删除它。**移除本机绑定**会删除本 App 保存的绑定并断开连接。
+
+在停车状态、车旁能够观察门锁时首次验证：
+
+1. 允许蓝牙权限，导入绑定，点 **查找绑定车辆**；扫描按绑定设备标识筛选广播。
+2. 点匹配设备连接，等待“车辆鉴权已通过”。扫描匹配或 GATT 连接成功均不等于鉴权完成。
+3. 分别验证 **开锁** 和 **上锁**，每次等待响应并核对实际门锁。协议回包不等于物理动作已完成；操作超时后先查看车辆状态，再决定是否再次操作。
+4. 检查断线重连、主动断开、关闭自动重连、手机蓝牙开关、离车返回和前后台切换。若需排查，生成诊断文件后检查内容再分享。
+
+门锁操作一次只允许一个请求，等待写入确认与匹配回包，不在超时后自动重发动作。自动重连只面向选定设备，最多连续尝试 5 次；主动断开取消重连。系统后台执行与恢复由 iOS 管理，不能保证 App 常驻、强制退出后恢复或任何情况下无缝重连。[Apple Core Bluetooth 后台说明](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html)
+
+当前待完成的是首次 Xcode 编译、正确签名和授权车辆上的新会话验证。若协议用例或编译失败，应先根据失败日志修正源码；若鉴权失败或收到异常响应，应保留诊断、检查绑定与协议，不直接重复发送控制请求。

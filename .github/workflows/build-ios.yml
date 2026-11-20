@@ -1,0 +1,56 @@
+name: Build unsigned iOS app
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'VehicleBLE/**'
+      - 'VehicleBLE.xcodeproj/**'
+      - 'Tests/**'
+      - 'scripts/**'
+      - '.github/workflows/build-ios.yml'
+      - '.gitattributes'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Show selected Xcode and SDKs
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Check protocol codec with synthetic fixtures
+        run: bash Tests/run-codec-tests.sh
+
+      - name: Compile for iOS Simulator
+        run: bash scripts/check-build.sh
+
+      - name: Build unsigned device IPA
+        run: bash scripts/build-unsigned.sh
+
+      - name: Save unsigned build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: VehicleBLE-unsigned-${{ github.run_number }}
+          path: |
+            build/UnsignedExport/VehicleBLE-unsigned.ipa
+            build/UnsignedExport/SHA256SUMS.txt
+            build/UnsignedExport/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

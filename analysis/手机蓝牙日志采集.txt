@@ -1,0 +1,40 @@
+使用已绑定 iPhone 和 Mac 收集原 App 的蓝牙会话
+
+目的
+记录“连接 → 鉴权 → 开锁 → 响应 → 关锁 → 响应”，区分设备绑定信息、握手与控车指令。
+诊断工程导出的服务 UUID/特征属性只能补充 GATT 结构；它不能监听另一个 App 的通信。
+
+工具
+1. 在 Mac 从 Apple Developer 下载与当前环境兼容的 Additional Tools for Xcode，其中包含 PacketLogger。
+   官方入口：https://developer.apple.com/bluetooth/
+2. 在 Apple Profiles and Logs 页面找到 Bluetooth for iOS/iPadOS，下载 Profile 并阅读同一条目的 Instructions。
+   https://developer.apple.com/feedback-assistant/profiles-and-logs/?name=bluetooth
+   该下载通常需要登录 Apple 开发者账号；账号只在 Apple 页面使用。
+   安装和启用方式以下载时的 Instructions 为准。本次无法读取需要登录的最新版说明。
+
+采集顺序
+1. 保留原 App 当前的登录和车辆绑定状态，不要为了采集先卸载或解绑。
+2. 按 Apple 说明在 iPhone 启用蓝牙诊断日志，将 iPhone 通过 USB 连接 Mac 并完成设备信任。
+3. 打开 PacketLogger。如果当前版本支持 File → New iOS Trace，选中这台 iPhone，先确认正在收到记录。
+   此菜单路径来自 Apple WWDC19 的 Live Capture 演示，具体可用性以当前版本为准。
+   https://developer.apple.com/videos/play/wwdc2019/901/
+4. 在自己车辆停稳、便于观察门锁状态的情况下，记录下面四个时刻（含时区与秒）：
+   a. 打开原 App、会员弹窗出现并关闭。
+   b. 蓝牙连接成功。
+   c. 点按一次开锁，并记下车门是否确实解锁。
+   d. 点按一次关锁，并记下车门是否确实上锁。
+   各动作间留出时间，让响应完成，不需要测试发动机启动。
+5. 停止记录，保存 PacketLogger 原生 trace。若支持，另导出 Bluetooth 报文格式的副本。
+6. 若没有 New iOS Trace 或日志为空，按该 Profile 配套 Instructions 采集诊断包；先确认其中是否有 Bluetooth trace。
+   不要把空记录或仅包含 UI 日志的控制台文本当作已取得蓝牙报文。
+7. 完成后按 Apple 说明移除诊断 Profile 或关闭日志。
+
+随日志记录
+App 版本、iOS 版本、iPhone 型号、蓝牙模块型号/广播名称、每个动作的时间与结果。
+不要提供账号密码、短信验证码、Apple 证书私钥；完整系统诊断可能混有其他应用和设备信息，优先保留本次目标会话的片段。
+
+分析能回答什么
+识别目标设备、服务/特征、连接和断开顺序、读写/通知报文及响应时序。
+对比重连前后的握手，判断是否存在动态会话。
+如果报文仍受应用层加密保护，日志不一定足以还原密钥和认证算法。
+即使两次开锁报文相同，也不能据此认定可永久重放。只有明确协议和设备响应后才接入新 App。

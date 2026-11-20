@@ -1,0 +1,530 @@
+{
+  "input_filename": "6DB27226-3A81-4ED3-86E9-82CCF16DB264-MZD手机控车_1.42(2).ipa",
+  "input_size": 59212614,
+  "input_sha256": "3181fcfc84105545964861973a6f469dd70eed2cbad4b0f66ae98283333d886a",
+  "executable_sha256": "098a4899ea04890237447df5d447d25877e7e96196e8bf9432cbf2f6af7eb541",
+  "app": {
+    "CFBundleDisplayName": "MZD手机控车",
+    "CFBundleShortVersionString": "1.42",
+    "CFBundleVersion": "1",
+    "CFBundleIdentifier": "com.cxx.kt3000.jinlan",
+    "CFBundleExecutable": "OBDDigitalKey",
+    "MinimumOSVersion": "15.6",
+    "UIBackgroundModes": [
+      "remote-notification",
+      "fetch"
+    ]
+  },
+  "encryption": [
+    {
+      "cryptoff": 16384,
+      "cryptsize": 28639232,
+      "cryptid": 1,
+      "end_exclusive": 28655616
+    }
+  ],
+  "sections": [
+    {
+      "segment": "__TEXT",
+      "name": "__text",
+      "address": "0x100004000",
+      "size": 20305304,
+      "file_offset": 16384,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__stubs",
+      "address": "0x101361598",
+      "size": 11016,
+      "file_offset": 20321688,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__objc_stubs",
+      "address": "0x1013640a0",
+      "size": 265600,
+      "file_offset": 20332704,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__init_offsets",
+      "address": "0x1013a4e20",
+      "size": 660,
+      "file_offset": 20598304,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__objc_methlist",
+      "address": "0x1013a50b8",
+      "size": 298616,
+      "file_offset": 20598968,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__const",
+      "address": "0x1013edf30",
+      "size": 3854764,
+      "file_offset": 20897584,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__objc_methname",
+      "address": "0x10179b0dc",
+      "size": 481840,
+      "file_offset": 24752348,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__ustring",
+      "address": "0x101810b0c",
+      "size": 27046,
+      "file_offset": 25234188,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__cstring",
+      "address": "0x1018174c0",
+      "size": 2898181,
+      "file_offset": 25261248,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__objc_classname",
+      "address": "0x101adadd0",
+      "size": 31548,
+      "file_offset": 28159440,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__objc_methtype",
+      "address": "0x101ae290c",
+      "size": 59564,
+      "file_offset": 28190988,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__gcc_except_tab",
+      "address": "0x101af11b8",
+      "size": 131244,
+      "file_offset": 28250552,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__swift5_typeref",
+      "address": "0x101b11264",
+      "size": 82,
+      "file_offset": 28381796,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__constg_swiftt",
+      "address": "0x101b112b8",
+      "size": 180,
+      "file_offset": 28381880,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__swift5_fieldmd",
+      "address": "0x101b1136c",
+      "size": 112,
+      "file_offset": 28382060,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__swift5_types",
+      "address": "0x101b113dc",
+      "size": 16,
+      "file_offset": 28382172,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__swift5_reflstr",
+      "address": "0x101b113ec",
+      "size": 12,
+      "file_offset": 28382188,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__swift5_proto",
+      "address": "0x101b113f8",
+      "size": 16,
+      "file_offset": 28382200,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__unwind_info",
+      "address": "0x101b11408",
+      "size": 267952,
+      "file_offset": 28382216,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__TEXT",
+      "name": "__eh_frame",
+      "address": "0x101b52ab8",
+      "size": 560,
+      "file_offset": 28650168,
+      "covered_by_encrypted_range": true
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__const",
+      "address": "0x101b54000",
+      "size": 474672,
+      "file_offset": 28655616,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__cfstring",
+      "address": "0x101bc7e30",
+      "size": 236224,
+      "file_offset": 29130288,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_classlist",
+      "address": "0x101c018f0",
+      "size": 10264,
+      "file_offset": 29366512,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_nlclslist",
+      "address": "0x101c04108",
+      "size": 16,
+      "file_offset": 29376776,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_catlist",
+      "address": "0x101c04118",
+      "size": 352,
+      "file_offset": 29376792,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_nlcatlist",
+      "address": "0x101c04278",
+      "size": 48,
+      "file_offset": 29377144,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_protolist",
+      "address": "0x101c042a8",
+      "size": 1184,
+      "file_offset": 29377192,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_imageinfo",
+      "address": "0x101c04748",
+      "size": 8,
+      "file_offset": 29378376,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_arraydata",
+      "address": "0x101c04750",
+      "size": 2016,
+      "file_offset": 29378384,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_arrayobj",
+      "address": "0x101c04f30",
+      "size": 720,
+      "file_offset": 29380400,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_intobj",
+      "address": "0x101c05200",
+      "size": 144,
+      "file_offset": 29381120,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_floatobj",
+      "address": "0x101c05290",
+      "size": 128,
+      "file_offset": 29381264,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__objc_dictobj",
+      "address": "0x101c05310",
+      "size": 640,
+      "file_offset": 29381392,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA_CONST",
+      "name": "__got",
+      "address": "0x101c05590",
+      "size": 8968,
+      "file_offset": 29382032,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__objc_const",
+      "address": "0x101c08000",
+      "size": 532456,
+      "file_offset": 29392896,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__objc_selrefs",
+      "address": "0x101c89fe8",
+      "size": 119376,
+      "file_offset": 29925352,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__objc_protorefs",
+      "address": "0x101ca7238",
+      "size": 72,
+      "file_offset": 30044728,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__objc_classrefs",
+      "address": "0x101ca7280",
+      "size": 9552,
+      "file_offset": 30044800,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__objc_superrefs",
+      "address": "0x101ca97d0",
+      "size": 6424,
+      "file_offset": 30054352,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__objc_ivar",
+      "address": "0x101cab0e8",
+      "size": 25148,
+      "file_offset": 30060776,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__objc_data",
+      "address": "0x101cb1328",
+      "size": 102656,
+      "file_offset": 30085928,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__data",
+      "address": "0x101cca430",
+      "size": 33489,
+      "file_offset": 30188592,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__s_async_hook",
+      "address": "0x101cd2708",
+      "size": 416,
+      "file_offset": 30222088,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__swift56_hooks",
+      "address": "0x101cd28a8",
+      "size": 176,
+      "file_offset": 30222504,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__thread_vars",
+      "address": "0x101cd2958",
+      "size": 48,
+      "file_offset": 30222680,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__thread_bss",
+      "address": "0x101cd2988",
+      "size": 8,
+      "file_offset": 0,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__bss",
+      "address": "0x101cd2990",
+      "size": 26800,
+      "file_offset": 0,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__DATA",
+      "name": "__common",
+      "address": "0x101cd9240",
+      "size": 13793,
+      "file_offset": 0,
+      "covered_by_encrypted_range": false
+    },
+    {
+      "segment": "__RESTRICT",
+      "name": "__restrict",
+      "address": "0x101ce0000",
+      "size": 0,
+      "file_offset": 30228480,
+      "covered_by_encrypted_range": false
+    }
+  ],
+  "linked_libraries": [
+    "/usr/lib/libc++.1.dylib",
+    "/usr/lib/libicucore.A.dylib",
+    "/usr/lib/libresolv.9.dylib",
+    "/usr/lib/libsqlite3.dylib",
+    "/usr/lib/libz.1.dylib",
+    "@rpath/AFNetworking.framework/AFNetworking",
+    "/System/Library/Frameworks/Accelerate.framework/Accelerate",
+    "/System/Library/Frameworks/AssetsLibrary.framework/AssetsLibrary",
+    "/System/Library/Frameworks/CFNetwork.framework/CFNetwork",
+    "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+    "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+    "/System/Library/Frameworks/CoreImage.framework/CoreImage",
+    "/System/Library/Frameworks/CoreLocation.framework/CoreLocation",
+    "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony",
+    "/System/Library/Frameworks/CoreText.framework/CoreText",
+    "/System/Library/Frameworks/ExternalAccessory.framework/ExternalAccessory",
+    "/System/Library/Frameworks/Foundation.framework/Foundation",
+    "/System/Library/Frameworks/GLKit.framework/GLKit",
+    "@rpath/IQKeyboardManager.framework/IQKeyboardManager",
+    "/System/Library/Frameworks/ImageIO.framework/ImageIO",
+    "@rpath/MBProgressHUD_WJExtension.framework/MBProgressHUD_WJExtension",
+    "@rpath/MJRefresh.framework/MJRefresh",
+    "@rpath/Masonry.framework/Masonry",
+    "/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices",
+    "/System/Library/Frameworks/OpenGLES.framework/OpenGLES",
+    "@rpath/PGPickerView.framework/PGPickerView",
+    "@rpath/PureLayout.framework/PureLayout",
+    "/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
+    "@rpath/SDWebImage.framework/SDWebImage",
+    "@rpath/SGPagingView.framework/SGPagingView",
+    "@rpath/SGQRCode.framework/SGQRCode",
+    "@rpath/SYAlertController.framework/SYAlertController",
+    "/System/Library/Frameworks/Security.framework/Security",
+    "@rpath/SocketRocket.framework/SocketRocket",
+    "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration",
+    "@rpath/TPKeyboardAvoiding.framework/TPKeyboardAvoiding",
+    "/System/Library/Frameworks/UIKit.framework/UIKit",
+    "/System/Library/Frameworks/WebKit.framework/WebKit",
+    "@rpath/YYKit.framework/YYKit",
+    "@rpath/ZYKeyboardUtil.framework/ZYKeyboardUtil",
+    "/System/Library/Frameworks/AdSupport.framework/AdSupport",
+    "/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore",
+    "/usr/lib/libobjc.A.dylib",
+    "/usr/lib/libSystem.B.dylib",
+    "/System/Library/Frameworks/AVFoundation.framework/AVFoundation",
+    "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+    "/System/Library/Frameworks/BackgroundTasks.framework/BackgroundTasks",
+    "/System/Library/Frameworks/CoreBluetooth.framework/CoreBluetooth",
+    "/System/Library/Frameworks/MapKit.framework/MapKit",
+    "/System/Library/Frameworks/Metal.framework/Metal",
+    "/System/Library/Frameworks/SafariServices.framework/SafariServices",
+    "/System/Library/Frameworks/StoreKit.framework/StoreKit",
+    "/System/Library/Frameworks/UserNotifications.framework/UserNotifications",
+    "/System/Library/Frameworks/WidgetKit.framework/WidgetKit",
+    "/usr/lib/swift/libswiftCore.dylib",
+    "/usr/lib/swift/libswiftCoreAudio.dylib",
+    "/usr/lib/swift/libswiftCoreFoundation.dylib",
+    "/usr/lib/swift/libswiftCoreImage.dylib",
+    "/usr/lib/swift/libswiftCoreLocation.dylib",
+    "/usr/lib/swift/libswiftDarwin.dylib",
+    "/usr/lib/swift/libswiftDispatch.dylib",
+    "/usr/lib/swift/libswiftIntents.dylib",
+    "/usr/lib/swift/libswiftMetal.dylib",
+    "/usr/lib/swift/libswiftOSLog.dylib",
+    "/usr/lib/swift/libswiftObjectiveC.dylib",
+    "/usr/lib/swift/libswiftQuartzCore.dylib",
+    "/usr/lib/swift/libswiftSpatial.dylib",
+    "/usr/lib/swift/libswiftUniformTypeIdentifiers.dylib",
+    "/usr/lib/swift/libswiftXPC.dylib",
+    "/usr/lib/swift/libswiftos.dylib",
+    "/usr/lib/swift/libswiftsimd.dylib",
+    "/usr/lib/swift/libswiftFoundation.dylib",
+    "/usr/lib/swift/libswiftUIKit.dylib"
+  ],
+  "resource_evidence": [
+    {
+      "file": "HomeCollectionViewCell1.nib",
+      "phrase": "蓝牙连接",
+      "file_offset": "0x3cc9"
+    },
+    {
+      "file": "NewHomeSecondCollectionViewCell.nib",
+      "phrase": "蓝牙连接",
+      "file_offset": "0xfc4"
+    },
+    {
+      "file": "AddVehicleNextViewCell2.nib",
+      "phrase": "到期日期:",
+      "file_offset": "0x131b"
+    },
+    {
+      "file": "MineViewCell2.nib",
+      "phrase": "到期时间:",
+      "file_offset": "0x11a8"
+    },
+    {
+      "file": "VehicleAuthorTableViewCell.nib",
+      "phrase": "过期",
+      "file_offset": "0xd7c"
+    }
+  ],
+  "user_report": "会员到期后关闭弹窗，已绑定车辆的蓝牙开锁/关锁仍然成功。此为用户实测反馈，非本机复现。",
+  "not_recovered": [
+    "BLE service/characteristic UUIDs",
+    "binding credential lifecycle",
+    "device authentication",
+    "command/ack frames",
+    "expiry popup call site"
+  ]
+}

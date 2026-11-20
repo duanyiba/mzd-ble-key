@@ -1,0 +1,26 @@
+{
+  "performed": [
+    "Swift grammar parse: Tests\\main.swift",
+    "Swift grammar parse: VehicleBLE\\BindingStore.swift",
+    "Swift grammar parse: VehicleBLE\\BLEController.swift",
+    "Swift grammar parse: VehicleBLE\\ContentView.swift",
+    "Swift grammar parse: VehicleBLE\\Models.swift",
+    "Swift grammar parse: VehicleBLE\\TBoxCodec.swift",
+    "Swift grammar parse: VehicleBLE\\VehicleBLEApp.swift",
+    "Plist parse: VehicleBLE\\Info.plist",
+    "XML parse: VehicleBLE.xcodeproj\\xcshareddata\\xcschemes\\VehicleBLE.xcscheme",
+    "XML parse: VehicleBLE.xcodeproj\\project.xcworkspace\\contents.xcworkspacedata",
+    "PBX structure: 28 objects; all object references and 6 source files resolved",
+    "Scheme build/launch/archive target references resolved",
+    "Shell LF/header: build-ipa.sh (not executed)",
+    "Shell LF/header: build-unsigned.sh (not executed)",
+    "Shell LF/header: check-build.sh (not executed)"
+  ],
+  "limitations": [
+    "No Swift compiler/type-checking or Xcode build was available on this Windows host.",
+    "No iOS code signing/export was performed.",
+    "No iPhone or vehicle runtime test was performed.",
+    "Shell scripts were not executed on macOS.",
+    "Authentication and lock/unlock are implemented but their Swift runtime and vehicle behavior are not yet verified."
+  ]
+}

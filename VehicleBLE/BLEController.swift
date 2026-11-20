@@ -1,0 +1,927 @@
+import Foundation
+import Combine
+import CoreBluetooth
+import UIKit
+
+/// Authorized TBox6 connection, authentication and explicit lock/unlock actions.
+/// Protocol values and credentials are never included in diagnostics.
+/// All public calls and Core Bluetooth callbacks run on the main queue.
+final class BLEController: NSObject, ObservableObject {
+    static let shared = BLEController()
+
+    @Published private(set) var stateText = "等待蓝牙初始化"
+    @Published private(set) var connectionPhase: BLEConnectionPhase = .idle
+    @Published private(set) var devices: [DiscoveredDevice] = []
+    @Published private(set) var services: [DiscoveredService] = []
+    @Published private(set) var logs: [String] = []
+    @Published private(set) var isScanning = false
+    @Published private(set) var isConnected = false
+    @Published private(set) var selectedID: UUID?
+    @Published private(set) var bindingLoaded = false
+    @Published private(set) var isAuthenticated = false
+    @Published private(set) var commandBusy = false
+    @Published private(set) var commandResult = "尚未发送操作"
+    @Published var autoReconnect: Bool {
+        didSet {
+            defaults.set(autoReconnect, forKey: Keys.autoReconnect)
+            if !autoReconnect {
+                // This preference cancels future retry scheduling. Preserve any
+                // connection already in progress (including a manual connection);
+                // the explicit Disconnect action cancels the active attempt.
+                cancelRetry()
+                if connectionPhase == .reconnecting {
+                    setState("自动重连已关闭", phase: .disconnected)
+                }
+            } else if sessionWanted, activePeripheral == nil, !isScanning {
+                retriesSuspended = false
+                reconnectAttempt = 0
+                scheduleReconnect()
+            }
+        }
+    }
+
+    private enum Keys {
+        static let selected = "VehicleBLE.selectedPeripheral"
+        static let autoReconnect = "VehicleBLE.autoReconnect"
+        static let sessionWanted = "VehicleBLE.sessionWanted"
+        static let selectedVehicle = "VehicleBLE.selectedVehicle"
+    }
+
+    private let defaults = UserDefaults.standard
+    private var central: CBCentralManager!
+    // Retain peripherals, including ones awaiting cancellation. A new attempt for
+    // the same object is not started until its previous cancellation completes.
+    private var knownPeripherals: [UUID: CBPeripheral] = [:]
+    private var activePeripheral: CBPeripheral?
+    private var retiringPeripherals: [UUID: CBPeripheral] = [:]
+    private var retirementDeadlines: [UUID: DispatchWorkItem] = [:]
+    private var deferredManualConnection: UUID?
+    private var pendingServices = Set<ObjectIdentifier>()
+    private var scanDeadline: DispatchWorkItem?
+    private var connectionDeadline: DispatchWorkItem?
+    private var stableConnectionWork: DispatchWorkItem?
+    private var retryWork: DispatchWorkItem?
+    private var attemptToken = UUID()
+    private var reconnectAttempt = 0
+    private var retriesSuspended = false
+    private var sessionWanted = false
+    private var isAppInBackground = false
+    private var backgroundObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
+    private let reconnectDelays: [TimeInterval] = [2, 4, 8, 16, 30]
+    private let dateFormatter = ISO8601DateFormatter()
+    private let serviceUUID = CBUUID(string: "02F0")
+    private let characteristicUUID = CBUUID(string: "03F0")
+    private var businessCharacteristic: CBCharacteristic?
+    private var cryptoContext: TBoxCodec.Context?
+    private var nextSequence: UInt16 = 0
+    private var protocolDeadline: DispatchWorkItem?
+    private var pendingExchange: Exchange?
+    private var matchedPeripheralIDs = Set<UUID>()
+
+    private enum ExchangeKind {
+        case challenge, authentication, command(locked: Bool)
+    }
+
+    private struct Exchange {
+        let token = UUID()
+        let kind: ExchangeKind
+        let sequence: UInt16
+        let expiresAt = Date().addingTimeInterval(8)
+        var writeAcknowledged = false
+        var response: [UInt8]?
+    }
+
+    override init() {
+        autoReconnect = UserDefaults.standard.bool(forKey: Keys.autoReconnect)
+        selectedID = UserDefaults.standard.string(forKey: Keys.selected).flatMap { UUID(uuidString: $0) }
+        sessionWanted = UserDefaults.standard.bool(forKey: Keys.sessionWanted)
+        isAppInBackground = UIApplication.shared.applicationState == .background
+        super.init()
+        do {
+            let credentials = try BindingStore.shared.load()
+            bindingLoaded = credentials != nil
+            if let credentials = credentials,
+               defaults.string(forKey: Keys.selectedVehicle) == String(credentials.deviceNumber),
+               let id = selectedID {
+                matchedPeripheralIDs.insert(id)
+            } else {
+                selectedID = nil
+                sessionWanted = false
+                defaults.removeObject(forKey: Keys.selected)
+                defaults.set(false, forKey: Keys.sessionWanted)
+            }
+        } catch {
+            sessionWanted = false
+            selectedID = nil
+            stateText = "绑定资料暂不可用，请解锁手机后重新导入"
+        }
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.enteredBackground()
+        }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.enteredForeground()
+        }
+        central = CBCentralManager(delegate: self, queue: .main, options: [
+            CBCentralManagerOptionRestoreIdentifierKey: "VehicleBLE.central.v1",
+            CBCentralManagerOptionShowPowerAlertKey: true
+        ])
+    }
+
+    deinit {
+        if let observer = backgroundObserver { NotificationCenter.default.removeObserver(observer) }
+        if let observer = foregroundObserver { NotificationCenter.default.removeObserver(observer) }
+        scanDeadline?.cancel()
+        connectionDeadline?.cancel()
+        stableConnectionWork?.cancel()
+        retryWork?.cancel()
+        protocolDeadline?.cancel()
+        retirementDeadlines.values.forEach { $0.cancel() }
+    }
+
+    func startScan() {
+        precondition(Thread.isMainThread)
+        guard bindingLoaded else {
+            record("请先导入车辆绑定文件")
+            return
+        }
+        guard central.state == .poweredOn else {
+            record("无法扫描：\(stateText)")
+            return
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            record("请在前台打开 App 后扫描")
+            return
+        }
+        guard activePeripheral == nil, retiringPeripherals.isEmpty else {
+            record("请先断开当前设备并等待连接释放，再扫描其他设备")
+            return
+        }
+        stopScan()
+        cancelRetry()
+        deferredManualConnection = nil
+        setSessionWanted(false)
+        devices.removeAll()
+        // Keep only an explicitly selected device across scan sessions.
+        knownPeripherals = knownPeripherals.filter { $0.key == selectedID }
+        isScanning = true
+        setState("正在查找已绑定车辆（12 秒）", phase: .scanning)
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        let work = DispatchWorkItem { [weak self] in self?.stopScan() }
+        scanDeadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: work)
+    }
+
+    func stopScan() {
+        precondition(Thread.isMainThread)
+        scanDeadline?.cancel()
+        scanDeadline = nil
+        if central?.isScanning == true { central.stopScan() }
+        if isScanning {
+            isScanning = false
+            if connectionPhase == .scanning {
+                setState("扫描结束，发现 \(devices.count) 个设备", phase: .idle)
+            }
+        }
+    }
+
+    func connect(to id: UUID) {
+        precondition(Thread.isMainThread)
+        guard bindingLoaded, matchedPeripheralIDs.contains(id),
+              let credentials = BindingStore.shared.credentials else {
+            record("请选择与绑定资料匹配的车辆")
+            return
+        }
+        guard central.state == .poweredOn else {
+            record("蓝牙未就绪，无法连接")
+            return
+        }
+        if let current = activePeripheral, current.identifier == id,
+           [.connecting, .discovering, .subscribing, .authenticating, .ready].contains(connectionPhase) {
+            return
+        }
+        stopScan()
+        cancelRetry()
+        reconnectAttempt = 0
+        retriesSuspended = false
+        deferredManualConnection = nil
+        selectedID = id
+        defaults.set(id.uuidString, forKey: Keys.selected)
+        defaults.set(String(credentials.deviceNumber), forKey: Keys.selectedVehicle)
+        setSessionWanted(true)
+        if let previous = activePeripheral { releaseActive(previous, cancel: true) }
+        if retiringPeripherals[id] != nil {
+            deferredManualConnection = id
+            setState("等待上一次连接释放", phase: .connecting)
+            return
+        }
+        beginConnection(to: id)
+    }
+
+    func disconnect() {
+        precondition(Thread.isMainThread)
+        stopScan()
+        cancelRetry()
+        deferredManualConnection = nil
+        setSessionWanted(false)
+        retriesSuspended = false
+        reconnectAttempt = 0
+        if let peripheral = activePeripheral { releaseActive(peripheral, cancel: true) }
+        isConnected = false
+        services.removeAll()
+        setState("已主动断开，不会自动重连", phase: .disconnected)
+    }
+
+    func importBinding(data: Data) throws {
+        precondition(Thread.isMainThread)
+        _ = try BindingStore.shared.save(data: data)
+        disconnect()
+        forgetSelectedVehicle()
+        bindingLoaded = true
+        commandResult = "绑定资料已导入，请扫描车辆"
+        setState("已导入车辆绑定资料", phase: .idle)
+    }
+
+    func clearBinding() throws {
+        precondition(Thread.isMainThread)
+        try BindingStore.shared.clear()
+        disconnect()
+        forgetSelectedVehicle()
+        bindingLoaded = false
+        commandResult = "尚未发送操作"
+        setState("已移除本机绑定资料", phase: .idle)
+    }
+
+    private func forgetSelectedVehicle() {
+        selectedID = nil
+        defaults.removeObject(forKey: Keys.selected)
+        defaults.removeObject(forKey: Keys.selectedVehicle)
+        matchedPeripheralIDs.removeAll()
+        knownPeripherals.removeAll()
+        devices.removeAll()
+    }
+
+    func sendLock(locked: Bool) {
+        precondition(Thread.isMainThread)
+        guard UIApplication.shared.applicationState == .active,
+              isAuthenticated, connectionPhase == .ready, !commandBusy,
+              pendingExchange == nil, let peripheral = activePeripheral,
+              peripheral.state == .connected, var context = cryptoContext else {
+            record("操作未发送：请等待车辆鉴权完成且无其他指令正在处理")
+            return
+        }
+        do {
+            let payload: [UInt8] = [0x81, locked ? 0x00 : 0x01]
+            let body = try TBoxCodec.pack(payload, context: &context)
+            cryptoContext = context
+            commandBusy = true
+            commandResult = locked ? "正在发送上锁指令" : "正在发送解锁指令"
+            sendExchange(.command(locked: locked), type: 0x02, subtype: 0x00,
+                         body: body, peripheral: peripheral)
+        } catch {
+            commandResult = "指令编码失败，未发送"
+            commandBusy = false
+            record(commandResult)
+        }
+    }
+
+    func exportDiagnostics() -> String {
+        precondition(Thread.isMainThread)
+        let lines = services.flatMap { service in
+            ["Service: \(service.uuid)"] + service.characteristics.map {
+                "  Characteristic: \($0.uuid); \($0.properties)"
+            }
+        }
+        return ([
+            "VehicleBLE 蓝牙控车诊断",
+            "生成时间: \(dateFormatter.string(from: Date()))",
+            "模式: TBox6 鉴权及用户手动开关锁；不自动重发操作",
+            "状态: \(stateText)",
+            "车辆鉴权: \(isAuthenticated ? "已完成" : "未完成")",
+            "最近操作: \(commandResult)",
+            "自动重连: \(autoReconnect)",
+            "本报告不包含设备标识、账号资料、鉴权密钥或原始控车报文。",
+            "", "服务与特征:"
+        ] + lines + ["", "事件:"] + logs).joined(separator: "\n")
+    }
+
+    private func setSessionWanted(_ wanted: Bool) {
+        sessionWanted = wanted
+        defaults.set(wanted, forKey: Keys.sessionWanted)
+    }
+
+    private func record(_ message: String) {
+        logs.append("\(dateFormatter.string(from: Date()))  \(message)")
+        if logs.count > 250 { logs.removeFirst(logs.count - 250) }
+    }
+
+    private func setState(_ text: String, phase: BLEConnectionPhase) {
+        stateText = text
+        connectionPhase = phase
+        record(text)
+    }
+
+    private func cancelRetry() {
+        retryWork?.cancel()
+        retryWork = nil
+    }
+
+    private func cancelConnectionDeadline() {
+        connectionDeadline?.cancel()
+        connectionDeadline = nil
+        attemptToken = UUID()
+    }
+
+    private func armDeadline(_ seconds: TimeInterval, for peripheral: CBPeripheral, message: String) {
+        cancelConnectionDeadline()
+        // Ordinary timers do not reliably run after iOS suspends the app. In the
+        // background let Core Bluetooth hold the pending connection; re-arm a
+        // bounded deadline when the app returns to the foreground.
+        guard !isAppInBackground else { return }
+        let token = attemptToken
+        let work = DispatchWorkItem { [weak self, weak peripheral] in
+            guard let self = self, let peripheral = peripheral,
+                  self.attemptToken == token, self.isCurrent(peripheral) else { return }
+            self.failCurrent(peripheral, message: message)
+        }
+        connectionDeadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func enteredBackground() {
+        isAppInBackground = true
+        if isScanning {
+            stopScan()
+            record("进入后台，停止未过滤的设备扫描")
+        }
+        if retryWork != nil {
+            // scheduleReconnect already charged this attempt to the budget.
+            // Transfer it to the system without incrementing the count again.
+            cancelRetry()
+            if autoReconnect, sessionWanted, !retriesSuspended, let id = selectedID {
+                record("进入后台，将已排队的重连提交给系统等待")
+                beginConnection(to: id)
+            }
+        }
+        if let peripheral = activePeripheral, isCurrent(peripheral),
+           [.connecting, .discovering, .subscribing].contains(connectionPhase) {
+            cancelConnectionDeadline()
+            record("后台连接由系统处理；回到前台后恢复超时检查")
+        }
+    }
+
+    private func enteredForeground() {
+        isAppInBackground = false
+        guard central.state == .poweredOn else { return }
+        if let peripheral = activePeripheral, isCurrent(peripheral) {
+            switch peripheral.state {
+            case .connecting:
+                setState("正在连接设备（前台限时 15 秒）", phase: .connecting)
+                armDeadline(15, for: peripheral, message: "连接超时")
+            case .connected:
+                if connectionPhase == .discovering {
+                    armDeadline(15, for: peripheral, message: "服务发现超时")
+                } else if connectionPhase == .subscribing {
+                    armDeadline(15, for: peripheral, message: "通知订阅超时")
+                } else if let exchange = pendingExchange {
+                    if Date() >= exchange.expiresAt {
+                        exchangeTimedOut(exchange.token, peripheral: peripheral)
+                    } else {
+                        armProtocolDeadline(exchange, peripheral: peripheral)
+                    }
+                } else if connectionPhase != .ready {
+                    beginDiscovery(peripheral)
+                }
+            case .disconnected, .disconnecting:
+                failCurrent(peripheral, message: "回到前台时设备连接已断开")
+            @unknown default:
+                failCurrent(peripheral, message: "设备连接状态未知，请重试")
+            }
+        } else {
+            scheduleReconnect()
+        }
+    }
+
+    private func isCurrent(_ peripheral: CBPeripheral) -> Bool {
+        sessionWanted && selectedID == peripheral.identifier && activePeripheral === peripheral
+    }
+
+    private func beginConnection(to id: UUID) {
+        guard central.state == .poweredOn, sessionWanted, selectedID == id,
+              bindingLoaded, matchedPeripheralIDs.contains(id),
+              activePeripheral == nil, retiringPeripherals[id] == nil else { return }
+        let peripheral = knownPeripherals[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first
+        guard let peripheral = peripheral else {
+            retriesSuspended = true
+            setState("无法找到已选设备，请重新扫描并选择", phase: .disconnected)
+            return
+        }
+        knownPeripherals[id] = peripheral
+        activePeripheral = peripheral
+        peripheral.delegate = self
+        services.removeAll()
+        pendingServices.removeAll()
+        isConnected = peripheral.state == .connected
+        if peripheral.state == .disconnecting {
+            deferredManualConnection = id
+            releaseActive(peripheral, cancel: true)
+            setState("等待设备断开完成", phase: .connecting)
+            return
+        }
+        let connectionText = isAppInBackground
+            ? "已向系统提交连接，等待绑定车辆进入范围"
+            : "正在连接绑定车辆"
+        setState(connectionText, phase: .connecting)
+        if peripheral.state == .connected {
+            beginDiscovery(peripheral)
+        } else {
+            armDeadline(15, for: peripheral, message: "连接超时")
+            if peripheral.state == .disconnected { central.connect(peripheral, options: nil) }
+        }
+    }
+
+    private func beginDiscovery(_ peripheral: CBPeripheral) {
+        guard isCurrent(peripheral), peripheral.state == .connected else { return }
+        guard connectionPhase != .discovering else { return }
+        resetProtocol()
+        isConnected = true
+        services.removeAll()
+        pendingServices.removeAll()
+        setState("蓝牙已连接，正在发现服务", phase: .discovering)
+        armDeadline(15, for: peripheral, message: "服务发现超时")
+        peripheral.discoverServices([serviceUUID])
+    }
+
+    private func releaseActive(_ peripheral: CBPeripheral, cancel: Bool) {
+        guard activePeripheral === peripheral else { return }
+        cancelConnectionDeadline()
+        resetProtocol()
+        stableConnectionWork?.cancel()
+        stableConnectionWork = nil
+        activePeripheral = nil
+        peripheral.delegate = nil
+        pendingServices.removeAll()
+        services.removeAll()
+        isConnected = false
+        guard cancel, peripheral.state != .disconnected else { return }
+        retiringPeripherals[peripheral.identifier] = peripheral
+        central.cancelPeripheralConnection(peripheral)
+        retirementDeadlines[peripheral.identifier]?.cancel()
+        let id = peripheral.identifier
+        let work = DispatchWorkItem { [weak self, weak peripheral] in
+            guard let self = self, let peripheral = peripheral,
+                  self.retiringPeripherals[id] === peripheral else { return }
+            // A missing cancellation callback must not produce overlapping attempts.
+            if self.selectedID == id, self.sessionWanted {
+                self.retriesSuspended = true
+                self.deferredManualConnection = nil
+                self.setState("上一次连接尚未释放，请关闭再开启系统蓝牙后重试", phase: .disconnected)
+            }
+        }
+        retirementDeadlines[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
+    }
+
+    private func finishRetirement(_ peripheral: CBPeripheral) -> Bool {
+        let id = peripheral.identifier
+        guard retiringPeripherals[id] === peripheral else { return false }
+        retirementDeadlines.removeValue(forKey: id)?.cancel()
+        retiringPeripherals.removeValue(forKey: id)
+        if deferredManualConnection == id, sessionWanted, selectedID == id {
+            deferredManualConnection = nil
+            beginConnection(to: id)
+        } else if sessionWanted, selectedID == id, activePeripheral == nil {
+            scheduleReconnect()
+        }
+        return true
+    }
+
+    private func failCurrent(_ peripheral: CBPeripheral, message: String) {
+        guard isCurrent(peripheral) else { return }
+        setState(message, phase: .disconnected)
+        releaseActive(peripheral, cancel: true)
+        if retiringPeripherals[peripheral.identifier] == nil { scheduleReconnect() }
+    }
+
+    private func scheduleReconnect() {
+        guard autoReconnect, sessionWanted, !retriesSuspended, !isScanning,
+              bindingLoaded,
+              central.state == .poweredOn, activePeripheral == nil,
+              let id = selectedID, retiringPeripherals[id] == nil, retryWork == nil else { return }
+        guard reconnectAttempt < reconnectDelays.count else {
+            retriesSuspended = true
+            setState("重连已暂停（连续 5 次未恢复），请检查设备后手动连接", phase: .disconnected)
+            return
+        }
+        let delay = reconnectDelays[reconnectAttempt]
+        reconnectAttempt += 1
+        if isAppInBackground {
+            record("后台重连（\(reconnectAttempt)/5），交由系统等待设备；不扫描")
+            beginConnection(to: id)
+            return
+        }
+        setState("\(Int(delay)) 秒后重连（\(reconnectAttempt)/5）", phase: .reconnecting)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.retryWork = nil
+            guard self.autoReconnect, self.sessionWanted, self.selectedID == id,
+                  !self.retriesSuspended else { return }
+            self.beginConnection(to: id)
+        }
+        retryWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func discoveryFinished(_ peripheral: CBPeripheral) {
+        guard isCurrent(peripheral), connectionPhase == .discovering else { return }
+        cancelConnectionDeadline()
+        services = (peripheral.services ?? []).enumerated().map { serviceIndex, service in
+            let characteristics = (service.characteristics ?? []).enumerated().map { index, characteristic in
+                DiscoveredCharacteristic(
+                    id: "\(serviceIndex)/\(characteristic.uuid.uuidString)/\(index)",
+                    uuid: characteristic.uuid.uuidString,
+                    properties: propertyNames(characteristic.properties)
+                )
+            }
+            return DiscoveredService(id: "\(service.uuid.uuidString)/\(serviceIndex)",
+                                     uuid: service.uuid.uuidString, characteristics: characteristics)
+        }
+        guard let service = peripheral.services?.first(where: { $0.uuid == serviceUUID }),
+              let characteristic = service.characteristics?.first(where: { $0.uuid == characteristicUUID }),
+              characteristic.properties.contains(.write),
+              !characteristic.properties.intersection([.notify, .indicate]).isEmpty,
+              peripheral.maximumWriteValueLength(for: .withResponse) >= 20 else {
+            retriesSuspended = true
+            failCurrent(peripheral, message: "车辆服务不符合已验证协议，请核对绑定资料")
+            return
+        }
+        businessCharacteristic = characteristic
+        setState("正在订阅车辆通知", phase: .subscribing)
+        peripheral.setNotifyValue(true, for: characteristic)
+        // This module exposes the custom 04F0 descriptor, not a captured 2902
+        // CCCD. The original requests subscription and immediately starts auth;
+        // it receives indications without gating on isNotifying. Preserve that
+        // device-specific behavior and require actual matching auth responses.
+        beginAuthentication(peripheral)
+    }
+
+    private func authenticationFinished(_ peripheral: CBPeripheral) {
+        guard isCurrent(peripheral) else { return }
+        cancelConnectionDeadline()
+        retriesSuspended = false
+        isAuthenticated = true
+        setState("车辆鉴权完成，可以手动开关锁", phase: .ready)
+        // A briefly successful discovery must not reset the retry budget: otherwise
+        // a peripheral that repeatedly drops its link can reconnect indefinitely.
+        stableConnectionWork?.cancel()
+        let token = attemptToken
+        let work = DispatchWorkItem { [weak self, weak peripheral] in
+            guard let self = self, let peripheral = peripheral,
+                  self.attemptToken == token, self.isCurrent(peripheral),
+                  self.connectionPhase == .ready, peripheral.state == .connected else { return }
+            self.reconnectAttempt = 0
+            self.stableConnectionWork = nil
+            self.record("已鉴权连接保持 30 秒，重置重试计数")
+        }
+        stableConnectionWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
+    }
+
+    private func resetProtocol() {
+        if commandBusy {
+            commandResult = "连接中断，操作结果未确认；请检查车辆后再操作"
+        }
+        protocolDeadline?.cancel()
+        protocolDeadline = nil
+        pendingExchange = nil
+        businessCharacteristic = nil
+        cryptoContext = nil
+        nextSequence = 0
+        isAuthenticated = false
+        commandBusy = false
+    }
+
+    private func beginAuthentication(_ peripheral: CBPeripheral) {
+        guard connectionPhase == .subscribing, pendingExchange == nil else { return }
+        guard isCurrent(peripheral), BindingStore.shared.credentials != nil else {
+            failCurrent(peripheral, message: "绑定资料不可用")
+            return
+        }
+        cancelConnectionDeadline()
+        setState("蓝牙已连接，正在鉴权", phase: .authenticating)
+        // The supplied vehicle capture uses the four-byte owner handshake.
+        sendExchange(.challenge, type: 0x01, subtype: 0x01, body: [], peripheral: peripheral)
+    }
+
+    private func sendExchange(_ kind: ExchangeKind, type: UInt8, subtype: UInt8,
+                              body: [UInt8], peripheral: CBPeripheral) {
+        guard isCurrent(peripheral), peripheral.state == .connected,
+              pendingExchange == nil, let characteristic = businessCharacteristic else {
+            failCurrent(peripheral, message: "业务通道未就绪，停止本次操作")
+            return
+        }
+        let exchange = Exchange(kind: kind, sequence: nextSequence)
+        nextSequence &+= 1
+        let frame = TBoxCodec.header(type: type, subtype: subtype, sequence: exchange.sequence) + body
+        pendingExchange = exchange
+        armProtocolDeadline(exchange, peripheral: peripheral)
+        peripheral.writeValue(Data(frame), for: characteristic, type: .withResponse)
+    }
+
+    private func armProtocolDeadline(_ exchange: Exchange, peripheral: CBPeripheral) {
+        protocolDeadline?.cancel()
+        let work = DispatchWorkItem { [weak self, weak peripheral] in
+            guard let self = self, let peripheral = peripheral else { return }
+            self.exchangeTimedOut(exchange.token, peripheral: peripheral)
+        }
+        protocolDeadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, exchange.expiresAt.timeIntervalSinceNow),
+                                      execute: work)
+    }
+
+    private func exchangeTimedOut(_ token: UUID, peripheral: CBPeripheral) {
+        guard isCurrent(peripheral), let exchange = pendingExchange, exchange.token == token else { return }
+        if case .command = exchange.kind {
+            commandResult = "操作回包超时，结果未确认；请检查车辆，不会自动重发"
+            commandBusy = false
+        }
+        failCurrent(peripheral, message: "车辆应答超时，已结束当前会话")
+    }
+
+    private func handleValue(_ bytes: [UInt8], peripheral: CBPeripheral) {
+        guard bytes.count >= 4 else {
+            record("忽略长度不足的车辆报文")
+            return
+        }
+        if bytes[0] == 0x0a {
+            if isAuthenticated, bytes.count == 20 {
+                // Captured lock bits do not reliably match the commanded physical
+                // action. Do not promote this raw status into a lock-success claim.
+                record("收到车辆状态更新；门锁实际状态待核对")
+            }
+            return
+        }
+        guard var exchange = pendingExchange else { return }
+        let sequence = (UInt16(bytes[2]) << 8) | UInt16(bytes[3])
+        let expectedType: UInt8
+        let expectedSubtype: UInt8
+        switch exchange.kind {
+        case .challenge: expectedType = 0x81; expectedSubtype = 0x01
+        case .authentication: expectedType = 0x81; expectedSubtype = 0x02
+        case .command: expectedType = 0x82; expectedSubtype = 0x00
+        }
+        guard bytes.count == 20, bytes[0] == expectedType, bytes[1] == expectedSubtype,
+              sequence == exchange.sequence, exchange.response == nil else { return }
+        if case .command = exchange.kind, bytes[4] != 0x81 {
+            record("收到其他操作的应答，继续等待本次门锁指令回包")
+            return
+        }
+        // Notifications may arrive before didWriteValueFor. Wait for both; never
+        // issue a second write while the first write acknowledgement is pending.
+        exchange.response = bytes
+        pendingExchange = exchange
+        finishExchangeIfComplete(peripheral)
+    }
+
+    private func finishExchangeIfComplete(_ peripheral: CBPeripheral) {
+        guard isCurrent(peripheral), let exchange = pendingExchange,
+              exchange.writeAcknowledged, let response = exchange.response else { return }
+        guard Date() < exchange.expiresAt else {
+            exchangeTimedOut(exchange.token, peripheral: peripheral)
+            return
+        }
+        protocolDeadline?.cancel()
+        protocolDeadline = nil
+        pendingExchange = nil
+        switch exchange.kind {
+        case .challenge:
+            guard let credentials = BindingStore.shared.credentials else {
+                failCurrent(peripheral, message: "绑定资料不可用")
+                return
+            }
+            do {
+                let challenge = Array(response[4..<20])
+                var context = try TBoxCodec.makeContext(key: credentials.keyBytes, challenge: challenge)
+                let auth = try TBoxCodec.pack(Array(challenge.prefix(8)), context: &context)
+                cryptoContext = context
+                sendExchange(.authentication, type: 0x01, subtype: 0x02,
+                             body: auth, peripheral: peripheral)
+            } catch {
+                retriesSuspended = true
+                failCurrent(peripheral, message: "无法生成车辆鉴权数据")
+            }
+        case .authentication:
+            guard response[4] == 0 else {
+                retriesSuspended = true
+                failCurrent(peripheral, message: "车辆拒绝鉴权，请核对当前绑定资料")
+                return
+            }
+            authenticationFinished(peripheral)
+        case .command(let locked):
+            commandBusy = false
+            let action = locked ? "上锁" : "解锁"
+            // These two fields are parsed by the original app; their status
+            // meanings are not established, so even zero is not called success.
+            let codes = String(format: "%02X/%02X", Int(response[4]), Int(response[5]))
+            commandResult = "收到\(action)指令回包，请核对实际车锁"
+            record("\(commandResult)（返回码 \(codes)）")
+        }
+    }
+
+    private func propertyNames(_ properties: CBCharacteristicProperties) -> String {
+        let names: [(CBCharacteristicProperties, String)] = [
+            (.read, "Read"), (.write, "Write"), (.writeWithoutResponse, "Write without response"),
+            (.notify, "Notify"), (.indicate, "Indicate"), (.broadcast, "Broadcast"),
+            (.authenticatedSignedWrites, "Authenticated signed writes"), (.extendedProperties, "Extended"),
+            (.notifyEncryptionRequired, "Notify encryption required"),
+            (.indicateEncryptionRequired, "Indicate encryption required")
+        ]
+        let found = names.filter { properties.contains($0.0) }.map { $0.1 }
+        return found.isEmpty ? "无已识别属性" : found.joined(separator: ", ")
+    }
+}
+
+extension BLEController: CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if central.state == .poweredOn {
+            record("系统蓝牙已开启")
+            retriesSuspended = false
+            reconnectAttempt = 0
+            if let peripheral = activePeripheral {
+                if peripheral.state == .connected { beginDiscovery(peripheral) }
+                else if peripheral.state == .connecting {
+                    setState("正在恢复蓝牙连接", phase: .connecting)
+                    armDeadline(15, for: peripheral, message: "恢复连接超时")
+                } else { failCurrent(peripheral, message: "恢复的设备已断开") }
+            } else if sessionWanted, autoReconnect {
+                scheduleReconnect()
+            } else {
+                setState("蓝牙已就绪，请扫描并选择设备", phase: .idle)
+            }
+            return
+        }
+        stopScan()
+        cancelRetry()
+        cancelConnectionDeadline()
+        stableConnectionWork?.cancel()
+        stableConnectionWork = nil
+        deferredManualConnection = nil
+        resetProtocol()
+        activePeripheral?.delegate = nil
+        activePeripheral = nil
+        // Peripheral objects from before a Bluetooth reset can be stale. Keep the
+        // selected identifier, then retrieve a fresh object after poweredOn.
+        knownPeripherals.removeAll()
+        devices.removeAll()
+        retiringPeripherals.removeAll()
+        retirementDeadlines.values.forEach { $0.cancel() }
+        retirementDeadlines.removeAll()
+        pendingServices.removeAll()
+        services.removeAll()
+        isConnected = false
+        let text: String
+        switch central.state {
+        case .poweredOff: text = "系统蓝牙已关闭"
+        case .unauthorized: text = "蓝牙权限未授权，请在系统设置中允许"
+        case .unsupported: text = "此设备不支持蓝牙低功耗连接"
+        case .resetting: text = "系统蓝牙正在重置"
+        case .unknown: text = "等待系统蓝牙状态"
+        case .poweredOn: text = "系统蓝牙已开启"
+        @unknown default: text = "未知蓝牙状态"
+        }
+        setState(text, phase: .unavailable)
+    }
+
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        for peripheral in peripherals {
+            guard bindingLoaded, sessionWanted, matchedPeripheralIDs.contains(peripheral.identifier),
+                  peripheral.identifier == selectedID, activePeripheral == nil else {
+                central.cancelPeripheralConnection(peripheral)
+                continue
+            }
+            knownPeripherals[peripheral.identifier] = peripheral
+            activePeripheral = peripheral
+            peripheral.delegate = self
+            setState("正在恢复上次选定的设备", phase: .connecting)
+        }
+        // Discovery waits for centralManagerDidUpdateState(.poweredOn).
+        // Advertising identity must be matched on a foreground scan before a new
+        // peripheral can be selected; a restored connection is authenticated anew.
+        if central.isScanning { central.stopScan() }
+        record("收到系统蓝牙状态恢复回调")
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard isScanning else { return }
+        guard let credentials = BindingStore.shared.credentials,
+              let data = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data else { return }
+        let manufacturer = [UInt8](data)
+        guard manufacturer.count == 10,
+              manufacturer.reduce(UInt8(0), ^) == 0 else { return }
+        let identifier = manufacturer[2..<10].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        guard identifier == credentials.deviceNumber else { return }
+        matchedPeripheralIDs.insert(peripheral.identifier)
+        knownPeripherals[peripheral.identifier] = peripheral
+        let advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        let item = DiscoveredDevice(id: peripheral.identifier,
+                                    name: String((advertisedName ?? peripheral.name ?? "未命名设备").prefix(80)),
+                                    rssi: RSSI.intValue)
+        if let index = devices.firstIndex(where: { $0.id == item.id }) { devices[index] = item }
+        else { devices.append(item) }
+        devices.sort { $0.rssi > $1.rssi }
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        if retiringPeripherals[peripheral.identifier] === peripheral {
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
+        guard isCurrent(peripheral), connectionPhase == .connecting else { return }
+        beginDiscovery(peripheral)
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        if finishRetirement(peripheral) { return }
+        guard isCurrent(peripheral), connectionPhase == .connecting else { return }
+        failCurrent(peripheral, message: "蓝牙连接失败")
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        if finishRetirement(peripheral) { return }
+        guard isCurrent(peripheral) else { return }
+        failCurrent(peripheral, message: "蓝牙连接已断开")
+    }
+}
+
+extension BLEController: CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard isCurrent(peripheral), connectionPhase == .discovering else { return }
+        if error != nil {
+            failCurrent(peripheral, message: "车辆服务发现失败")
+            return
+        }
+        let found = peripheral.services ?? []
+        pendingServices = Set(found.map { ObjectIdentifier($0) })
+        if found.isEmpty { discoveryFinished(peripheral); return }
+        for service in found { peripheral.discoverCharacteristics([characteristicUUID], for: service) }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard isCurrent(peripheral), connectionPhase == .discovering,
+              pendingServices.contains(ObjectIdentifier(service)) else { return }
+        if error != nil {
+            failCurrent(peripheral, message: "车辆特征发现失败")
+            return
+        }
+        pendingServices.remove(ObjectIdentifier(service))
+        if pendingServices.isEmpty { discoveryFinished(peripheral) }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        guard isCurrent(peripheral), peripheral.state == .connected, !invalidatedServices.isEmpty else { return }
+        // End the session so an outstanding write cannot acknowledge a new write
+        // after the service table changes. Commands are never carried across it.
+        failCurrent(peripheral, message: "车辆服务发生变化，结束会话后重新连接")
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
+                    error: Error?) {
+        guard isCurrent(peripheral), businessCharacteristic === characteristic else { return }
+        if error == nil, characteristic.isNotifying {
+            record("系统已确认车辆通知订阅")
+        } else {
+            record("系统未确认通知订阅；此模块以实际鉴权与指令应答判断业务连接")
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard isCurrent(peripheral), businessCharacteristic === characteristic,
+              var exchange = pendingExchange, !exchange.writeAcknowledged else { return }
+        guard error == nil else {
+            if case .command = exchange.kind {
+                commandResult = "蓝牙写入失败，操作结果未确认；请检查车辆后再操作"
+                commandBusy = false
+            }
+            failCurrent(peripheral, message: "蓝牙写入失败，已结束会话")
+            return
+        }
+        exchange.writeAcknowledged = true
+        pendingExchange = exchange
+        finishExchangeIfComplete(peripheral)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard isCurrent(peripheral), businessCharacteristic === characteristic else { return }
+        guard error == nil, let value = characteristic.value else {
+            failCurrent(peripheral, message: "读取车辆通知失败")
+            return
+        }
+        handleValue([UInt8](value), peripheral: peripheral)
+    }
+}

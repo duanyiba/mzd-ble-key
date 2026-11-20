@@ -1,19 +1,22 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct ContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var bluetooth = BLEController.shared
     @State private var exportURL: URL?
     @State private var exportError: String?
-    @State private var isImporting = false
     @State private var isConfirmingClear = false
     @State private var isConfirmingCommand = false
     @State private var pendingCommand: VehicleCommand?
     @State private var bindingMessage: String?
     @State private var selectedEngineMinutes = 15
-    @State private var isShowingSettings = false
-    @State private var importAfterSettingsDismissal = false
+    @State private var activeSheet: BindingPresentation?
+    @State private var queuedSheet: BindingPresentation?
+    @State private var pendingImport: PendingBindingImport?
+    @State private var pastedBinding = ""
+    @State private var pasteError: String?
     @State private var isShowingFeedback = false
     @State private var feedbackTitle = ""
     @State private var feedbackMessage = ""
@@ -31,45 +34,42 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 8) {
-                    compactStatus
-                    setupAction
-                    controlGrid
-                    durationMenu
-                    if isReady && !bluetooth.engineStartAllowed {
-                        Text(bluetooth.engineStartReason)
-                            .font(.caption)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 8) {
+                        compactStatus
+                        setupAction
+                        controlGrid(rowHeight: controlRowHeight(availableHeight: geometry.size.height))
+                        durationMenu
+                        if isReady && !bluetooth.engineStartAllowed {
+                            Text(bluetooth.engineStartReason)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        }
+                        latestResult
+                        Text("操作回包不等于动作完成，请核对车辆实际状态。")
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     }
-                    latestResult
-                    Text("操作回包不等于动作完成，请核对车辆实际状态。")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("蓝牙车钥匙")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { isShowingSettings = true } label: {
+                    Button { activeSheet = .settings } label: {
                         Label("设置", systemImage: "gearshape")
                     }
                 }
             }
-            .sheet(isPresented: $isShowingSettings, onDismiss: settingsDismissed) {
-                settingsView
-            }
-            .fileImporter(isPresented: $isImporting,
-                          allowedContentTypes: [.item],
-                          allowsMultipleSelection: false) { result in
-                importBinding(result)
+            .sheet(item: $activeSheet, onDismiss: sheetDismissed) { presentation in
+                sheetContent(presentation)
             }
             .alert(feedbackTitle, isPresented: $isShowingFeedback) {
                 Button("好", role: .cancel) {}
@@ -133,7 +133,7 @@ struct ContentView: View {
             .buttonStyle(.borderedProminent)
             .disabled(bluetooth.commandBusy)
         } else if !bluetooth.isConnected {
-            Button { isShowingSettings = true } label: {
+            Button { activeSheet = .settings } label: {
                 Label("连接车辆", systemImage: "antenna.radiowaves.left.and.right")
                     .frame(maxWidth: .infinity)
             }
@@ -184,19 +184,24 @@ struct ContentView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var controlGrid: some View {
+    private func controlRowHeight(availableHeight: CGFloat) -> CGFloat {
+        min(96, max(52, (availableHeight - 370) / 4))
+    }
+
+    private func controlGrid(rowHeight: CGFloat) -> some View {
         LazyVGrid(columns: controlColumns, spacing: 8) {
-            commandButton(.unlock)
-            commandButton(.lock)
-            commandButton(.startEngine)
-            commandButton(.stopEngine)
-            commandButton(.openWindows)
-            commandButton(.closeWindows)
-            commandButton(.openTrunk)
+            commandButton(.unlock, rowHeight: rowHeight)
+            commandButton(.lock, rowHeight: rowHeight)
+            commandButton(.startEngine, rowHeight: rowHeight)
+            commandButton(.stopEngine, rowHeight: rowHeight)
+            commandButton(.openWindows, rowHeight: rowHeight)
+            commandButton(.closeWindows, rowHeight: rowHeight)
+            commandButton(.openTrunk, rowHeight: rowHeight)
             Button { bluetooth.refreshVehicleStatus() } label: {
-                controlLabel("刷新状态", image: "arrow.clockwise", enabled: isReady && !bluetooth.commandBusy)
+                controlLabel("刷新状态", image: "arrow.clockwise", enabled: isReady && !bluetooth.commandBusy,
+                             rowHeight: rowHeight)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(VehicleControlButtonStyle())
             .disabled(!isReady || bluetooth.commandBusy)
             .accessibilityLabel("刷新车辆状态")
             .accessibilityHint("重新连接并读取状态，不执行车辆操作")
@@ -240,7 +245,7 @@ struct ContentView: View {
         .accessibilityHint("点按查看完整结果")
     }
 
-    private func commandButton(_ command: VehicleCommand) -> some View {
+    private func commandButton(_ command: VehicleCommand, rowHeight: CGFloat) -> some View {
         Button {
             guard isCommandEnabled(command) else { return }
             if command.requiresConfirmation {
@@ -250,26 +255,130 @@ struct ContentView: View {
                 bluetooth.sendCommand(command)
             }
         } label: {
-            controlLabel(command.title, image: command.systemImage, enabled: isCommandEnabled(command))
+            controlLabel(command.title, image: command.systemImage, enabled: isCommandEnabled(command), rowHeight: rowHeight)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VehicleControlButtonStyle())
         .disabled(!isCommandEnabled(command))
     }
 
-    private func controlLabel(_ title: String, image: String, enabled: Bool) -> some View {
+    private func controlLabel(_ title: String, image: String, enabled: Bool, rowHeight: CGFloat) -> some View {
         Label(title, systemImage: image)
             .font(.subheadline.weight(.semibold))
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle(enabled ? Color.blue : Color.secondary)
-            .background(enabled ? Color.blue.opacity(0.12) : Color.gray.opacity(0.08),
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: rowHeight)
+            .foregroundStyle(enabled ? Color.accentColor : Color(uiColor: .label).opacity(0.64))
+            .background(enabled ? Color.accentColor.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(enabled ? Color.accentColor.opacity(0.45) : Color(uiColor: .separator), lineWidth: 1)
+            }
             .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func isCommandEnabled(_ command: VehicleCommand) -> Bool {
         canSendCommand && (command != .startEngine || bluetooth.engineStartAllowed)
+    }
+
+    @ViewBuilder
+    private func sheetContent(_ presentation: BindingPresentation) -> some View {
+        switch presentation {
+        case .settings:
+            settingsView
+        case .importOptions:
+            importOptionsView
+        case .document:
+            BindingDocumentPicker { selection in
+                switch selection {
+                case .selected(let url): pendingImport = .file(url)
+                case .invalid: pendingImport = .invalid
+                case .cancelled: pendingImport = nil
+                }
+                activeSheet = nil
+            }
+        case .paste:
+            pasteBindingView
+        }
+    }
+
+    private var importOptionsView: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button { requestSheet(.document) } label: {
+                        Label("选择文件", systemImage: "doc")
+                    }
+                    .accessibilityIdentifier("binding-import-file")
+                    Button { requestSheet(.paste) } label: {
+                        Label("粘贴绑定内容", systemImage: "doc.on.clipboard")
+                    }
+                    .accessibilityIdentifier("binding-import-paste")
+                } footer: {
+                    Text("支持 binding.json 或原 App 的 plist。文件无法打开时，可改为粘贴 JSON 或 XML 内容。")
+                }
+            }
+            .navigationTitle("导入车辆绑定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { activeSheet = nil }
+                }
+            }
+        }
+    }
+
+    private var pasteBindingView: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("长按此处，选择粘贴", text: $pastedBinding)
+                        .textContentType(nil)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                        .privacySensitive()
+                        .submitLabel(.done)
+                        .onSubmit(submitPastedBinding)
+                        .accessibilityIdentifier("binding-paste-input")
+                    Text(pastedBinding.isEmpty ? "尚未粘贴内容" : "已输入绑定内容，点击导入")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let pasteError {
+                        Text(pasteError).font(.caption).foregroundStyle(.red)
+                    }
+                    Button("导入绑定") { submitPastedBinding() }
+                        .disabled(pastedBinding.isEmpty || bluetooth.commandBusy)
+                        .accessibilityIdentifier("binding-paste-submit")
+                } header: {
+                    Text("粘贴完整 JSON 或 XML")
+                } footer: {
+                    Text("请先在文件中复制内容，再由你手动粘贴。输入以圆点保护，不会自动读取剪贴板。关闭此页面后清空输入。")
+                }
+            }
+            .navigationTitle("粘贴绑定内容")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        pastedBinding = ""
+                        pasteError = nil
+                        activeSheet = nil
+                    }
+                }
+            }
+            .onChange(of: pastedBinding) { value in
+                if value.utf8.count > BindingStore.maximumImportBytes {
+                    pastedBinding = ""
+                    pasteError = BindingStoreError.tooLarge.localizedDescription
+                } else if !value.isEmpty {
+                    pasteError = nil
+                }
+            }
+            .onDisappear {
+                pastedBinding = ""
+            }
+        }
     }
 
     private var settingsView: some View {
@@ -289,12 +398,15 @@ struct ContentView: View {
                 connectionSection
                 bindingSection
                 diagnosticsSection
+                Section("App 版本") {
+                    Text(appVersion).font(.subheadline)
+                }
             }
             .navigationTitle("连接与设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { isShowingSettings = false }
+                    Button("完成") { activeSheet = nil }
                 }
             }
             .confirmationDialog("移除本机车辆绑定？", isPresented: $isConfirmingClear, titleVisibility: .visible) {
@@ -432,43 +544,118 @@ struct ContentView: View {
         }
     }
 
-    private func importBinding(_ result: Result<[URL], Error>) {
+    private func importCopiedFile(_ url: URL) {
         do {
-            guard let url = try result.get().first else { return }
             let accessGranted = url.startAccessingSecurityScopedResource()
-            defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
+            defer {
+                removeSandboxedPickerCopy(url)
+                if accessGranted { url.stopAccessingSecurityScopedResource() }
+            }
             let resource = try url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
             if resource.isDirectory == true { throw BindingStoreError.invalidDocument }
             if let size = resource.fileSize, size > BindingStore.maximumImportBytes {
                 throw BindingStoreError.tooLarge
             }
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            try bluetooth.importBinding(data: data)
-            bindingMessage = "绑定已安全保存，可查找并连接车辆。"
-            exportURL = nil
-            showFeedback("导入成功", message: "绑定已保存到本机。请靠近车辆，点击“连接车辆”。")
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            var data = Data()
+            while data.count <= BindingStore.maximumImportBytes {
+                let remaining = BindingStore.maximumImportBytes + 1 - data.count
+                guard let part = try handle.read(upToCount: remaining), !part.isEmpty else { break }
+                data.append(part)
+            }
+            guard data.count <= BindingStore.maximumImportBytes else { throw BindingStoreError.tooLarge }
+            try saveImportedData(data)
         } catch {
-            let cocoaError = error as NSError
-            if cocoaError.domain == NSCocoaErrorDomain && cocoaError.code == NSUserCancelledError { return }
-            bindingMessage = safeBindingError(error)
-            showFeedback("导入失败", message: safeBindingError(error))
+            reportImportFailure(error)
         }
+    }
+
+    /// Only an asCopy picker result in this app's temporary/Inbox folders is eligible.
+    private func removeSandboxedPickerCopy(_ url: URL) {
+        guard url.isFileURL else { return }
+        let manager = FileManager.default
+        let candidate = url.standardizedFileURL.resolvingSymlinksInPath()
+        var allowedRoots = [manager.temporaryDirectory]
+        if let documents = manager.urls(for: .documentDirectory, in: .userDomainMask).first {
+            allowedRoots.append(documents.appendingPathComponent("Inbox", isDirectory: true))
+        }
+        let isWithinAllowedRoot = allowedRoots.contains { root in
+            let resolved = root.standardizedFileURL.resolvingSymlinksInPath().path
+            let prefix = resolved.hasSuffix("/") ? resolved : resolved + "/"
+            return candidate.path.hasPrefix(prefix)
+        }
+        guard isWithinAllowedRoot,
+              let values = try? candidate.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey]),
+              values.isRegularFile == true, values.isDirectory != true else { return }
+        try? manager.removeItem(at: candidate)
+    }
+
+    private var appVersion: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        return "\(version)(\(build))"
     }
 
     private func beginImport() {
-        if isShowingSettings {
-            importAfterSettingsDismissal = true
-            isShowingSettings = false
+        pastedBinding = ""
+        pasteError = nil
+        pendingImport = nil
+        requestSheet(.importOptions)
+    }
+
+    private func requestSheet(_ next: BindingPresentation) {
+        guard !bluetooth.commandBusy else { return }
+        if activeSheet != nil {
+            queuedSheet = next
+            activeSheet = nil
         } else {
-            isImporting = true
+            activeSheet = next
         }
     }
 
-    private func settingsDismissed() {
-        if importAfterSettingsDismissal {
-            importAfterSettingsDismissal = false
-            isImporting = true
+    private func sheetDismissed() {
+        pastedBinding = ""
+        pasteError = nil
+        if let completed = pendingImport {
+            pendingImport = nil
+            switch completed {
+            case .file(let url): importCopiedFile(url)
+            case .data(let data):
+                do { try saveImportedData(data) }
+                catch { reportImportFailure(error) }
+            case .invalid: reportImportFailure(BindingStoreError.invalidDocument)
+            }
+        } else if let next = queuedSheet {
+            queuedSheet = nil
+            activeSheet = next
         }
+    }
+
+    private func submitPastedBinding() {
+        guard !pastedBinding.isEmpty, !bluetooth.commandBusy else { return }
+        guard pastedBinding.utf8.count <= BindingStore.maximumImportBytes else {
+            pastedBinding = ""
+            pasteError = BindingStoreError.tooLarge.localizedDescription
+            return
+        }
+        pendingImport = .data(Data(pastedBinding.utf8))
+        pastedBinding = ""
+        pasteError = nil
+        activeSheet = nil
+    }
+
+    private func saveImportedData(_ data: Data) throws {
+        guard data.count <= BindingStore.maximumImportBytes else { throw BindingStoreError.tooLarge }
+        try bluetooth.importBinding(data: data)
+        bindingMessage = "绑定已安全保存，可查找并连接车辆。"
+        exportURL = nil
+        showFeedback("导入成功", message: "绑定已保存到本机。请靠近车辆，点击“连接车辆”。")
+    }
+
+    private func reportImportFailure(_ error: Error) {
+        bindingMessage = safeBindingError(error)
+        showFeedback("导入失败", message: safeBindingError(error))
     }
 
     private func showFeedback(_ title: String, message: String) {
@@ -493,6 +680,75 @@ struct ContentView: View {
         } catch {
             exportURL = nil
             exportError = "生成诊断文件失败：\(error.localizedDescription)"
+        }
+    }
+}
+
+private enum BindingPresentation: String, Identifiable {
+    case settings, importOptions, document, paste
+    var id: String { rawValue }
+}
+
+private enum PendingBindingImport {
+    case file(URL)
+    case data(Data)
+    case invalid
+}
+
+/// A custom style keeps disabled controls legible while .disabled still prevents actions.
+private struct VehicleControlButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.82 : 1)
+    }
+}
+
+private struct BindingDocumentPicker: UIViewControllerRepresentable {
+    enum Selection {
+        case selected(URL)
+        case cancelled
+        case invalid
+    }
+
+    let onSelection: (Selection) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSelection: onSelection)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .content], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {
+        context.coordinator.onSelection = onSelection
+    }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        var onSelection: (Selection) -> Void
+        private var didComplete = false
+
+        init(onSelection: @escaping (Selection) -> Void) {
+            self.onSelection = onSelection
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let url = urls.first { finish(.selected(url)) }
+            else { finish(.invalid) }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            finish(.cancelled)
+        }
+
+        private func finish(_ selection: Selection) {
+            guard !didComplete else { return }
+            didComplete = true
+            // The SwiftUI sheet owns dismissal. Its onDismiss then processes this copy.
+            onSelection(selection)
         }
     }
 }

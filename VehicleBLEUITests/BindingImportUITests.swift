@@ -1,0 +1,116 @@
+import XCTest
+
+final class BindingImportUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testPasteBindingImportsAndPersists() throws {
+        let app = XCUIApplication()
+        addUIInterruptionMonitor(withDescription: "Bluetooth permission") { alert in
+            self.allowBluetoothPermission(alert)
+        }
+        app.launch()
+        let systemAlert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if systemAlert.waitForExistence(timeout: 2) {
+            _ = allowBluetoothPermission(systemAlert)
+        }
+
+        let importButton = app.buttons["导入车辆绑定文件"]
+        XCTAssertTrue(importButton.waitForExistence(timeout: 10), "Fresh simulator must start without a binding")
+        importButton.tap()
+        let pasteOption = app.buttons["binding-import-paste"]
+        XCTAssertTrue(pasteOption.waitForExistence(timeout: 10), "Import menu must open")
+        pasteOption.tap()
+
+        let input = app.secureTextFields["binding-paste-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10), "Paste sheet must replace the import menu")
+        input.tap()
+        // Public synthetic fixture, not vehicle credentials. One line avoids submitting
+        // the SecureField early through its Return-key onSubmit callback.
+        input.typeText(#"{"format_version":1,"bt_code":"00112233445566778899aabbccddeeff","dev_name":"9007199254740993","car_role":"0"}"#)
+
+        let submit = app.buttons["binding-paste-submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertTrue(submit.isEnabled, "Typed content must enable import")
+        submit.tap()
+
+        let success = app.alerts["导入成功"]
+        let successAppeared = success.waitForExistence(timeout: 10)
+        if !successAppeared {
+            recordImportFailure(app)
+        }
+        XCTAssertTrue(successAppeared, "Dismissal callback must parse and save the binding")
+        let successScreenshot = XCTAttachment(screenshot: app.screenshot())
+        successScreenshot.name = "Paste import success"
+        successScreenshot.lifetime = .keepAlways
+        add(successScreenshot)
+        success.buttons["好"].tap()
+        try assertSavedBindingInSettings(app)
+
+        // Verify the real Keychain-backed UI path survives a fresh app process.
+        // The script deletes this isolated simulator, including its synthetic binding.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
+        try assertSavedBindingInSettings(app)
+    }
+
+    @MainActor
+    private func recordImportFailure(_ app: XCUIApplication) {
+        // Read alert text only: do not dump the UI tree or the secure input value.
+        let sources = [("App", app), ("System", XCUIApplication(bundleIdentifier: "com.apple.springboard"))]
+        let messages = sources.flatMap { source, application in
+            application.alerts.allElementsBoundByIndex.map { alert in
+                let text = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+                return "\(source) alert: \(text.isEmpty ? "(no static text)" : text)"
+            }
+        }
+        let diagnostic = messages.isEmpty ? "Import timeout: no app or system alert is visible." : messages.joined(separator: "\n")
+        print(diagnostic)
+        let text = XCTAttachment(string: diagnostic)
+        text.name = "Paste import failure alert text"
+        text.lifetime = .keepAlways
+        add(text)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Paste import failure"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    @MainActor
+    private func assertSavedBindingInSettings(_ app: XCUIApplication) throws {
+        let settings = app.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["连接与设置"].waitForExistence(timeout: 10))
+        let saved = app.staticTexts["已保存本机绑定"]
+        for _ in 0..<4 {
+            if saved.exists && saved.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(saved.exists && saved.isHittable, "Settings must visibly confirm the saved binding")
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Saved binding in settings"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["完成"].tap()
+    }
+
+    @MainActor
+    private func allowBluetoothPermission(_ alert: XCUIElement) -> Bool {
+        let message = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        guard message.localizedCaseInsensitiveContains("Bluetooth") || message.contains("蓝牙") else {
+            return false
+        }
+        for title in ["Allow", "OK", "允许", "好"] {
+            let button = alert.buttons[title]
+            if button.exists {
+                button.tap()
+                return true
+            }
+        }
+        return false
+    }
+}

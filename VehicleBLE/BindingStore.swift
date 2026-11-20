@@ -128,6 +128,8 @@ enum BindingStoreError: LocalizedError {
         case .unsupportedVersion: return "不支持此绑定文件版本，需要 format_version 为 1。"
         case .invalidKey: return "绑定文件中的蓝牙密钥格式无效，需要 32 位十六进制字符。"
         case .invalidDevice: return "绑定文件中的设备标识无效，需要 UInt64 范围内的十进制整数。"
+        case .keychain(let status) where status == errSecMissingEntitlement:
+            return "签名缺少钥匙串权限（系统状态 \(status)）。请使用与 App 标识匹配的描述文件重新签名安装。"
         case .keychain(let status): return "无法访问本机安全存储（系统状态 \(status)），请解锁 iPhone 后重试。"
         }
     }

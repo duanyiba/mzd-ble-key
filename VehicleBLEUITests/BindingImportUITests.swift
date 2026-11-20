@@ -37,7 +37,11 @@ final class BindingImportUITests: XCTestCase {
         submit.tap()
 
         let success = app.alerts["导入成功"]
-        XCTAssertTrue(success.waitForExistence(timeout: 10), "Dismissal callback must parse and save the binding")
+        let successAppeared = success.waitForExistence(timeout: 10)
+        if !successAppeared {
+            recordImportFailure(app)
+        }
+        XCTAssertTrue(successAppeared, "Dismissal callback must parse and save the binding")
         let successScreenshot = XCTAttachment(screenshot: app.screenshot())
         successScreenshot.name = "Paste import success"
         successScreenshot.lifetime = .keepAlways
@@ -51,6 +55,28 @@ final class BindingImportUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
         try assertSavedBindingInSettings(app)
+    }
+
+    @MainActor
+    private func recordImportFailure(_ app: XCUIApplication) {
+        // Read alert text only: do not dump the UI tree or the secure input value.
+        let sources = [("App", app), ("System", XCUIApplication(bundleIdentifier: "com.apple.springboard"))]
+        let messages = sources.flatMap { source, application in
+            application.alerts.allElementsBoundByIndex.map { alert in
+                let text = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+                return "\(source) alert: \(text.isEmpty ? "(no static text)" : text)"
+            }
+        }
+        let diagnostic = messages.isEmpty ? "Import timeout: no app or system alert is visible." : messages.joined(separator: "\n")
+        print(diagnostic)
+        let text = XCTAttachment(string: diagnostic)
+        text.name = "Paste import failure alert text"
+        text.lifetime = .keepAlways
+        add(text)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Paste import failure"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     @MainActor

@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'VehicleBLE/**'
+      - 'VehicleBLEUITests/**'
       - 'VehicleBLE.xcodeproj/**'
       - 'Tests/**'
       - 'scripts/**'
@@ -32,6 +33,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select installed Xcode for iPhone Air
+        run: bash scripts/select-xcode-for-air.sh
+
       - name: Show selected Xcode and SDKs
         run: |
           xcodebuild -version
@@ -40,10 +44,18 @@ jobs:
       - name: Check protocol codec with synthetic fixtures
         run: bash Tests/run-codec-tests.sh
 
+      - name: Check binding imports without Keychain access
+        run: bash Tests/run-binding-tests.sh
+
       - name: Compile for iOS Simulator
         run: bash scripts/check-build.sh
 
-      - name: Capture iPhone SE first screen
+      - name: Test synthetic binding paste import on iPhone Air
+        id: binding_ui_tests
+        timeout-minutes: 12
+        run: bash scripts/check-import-ui.sh
+
+      - name: Capture iPhone Air first screen
         id: simulator_screenshot
         timeout-minutes: 8
         continue-on-error: true
@@ -64,12 +76,21 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      - name: Save binding paste UI test results
+        if: ${{ always() && steps.binding_ui_tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: VehicleBLE-binding-paste-UI-results-${{ github.run_number }}
+          path: build/ImportUITests/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Save simulator layout screenshots
         if: ${{ always() && steps.simulator_screenshot.outcome != 'skipped' }}
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: VehicleBLE-SE3-screenshots-${{ github.run_number }}
+          name: VehicleBLE-Air-screenshots-${{ github.run_number }}
           path: build/SimulatorScreenshots/
           if-no-files-found: warn
           retention-days: 7

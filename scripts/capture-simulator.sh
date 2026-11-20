@@ -16,7 +16,7 @@ if [[ ! -d "$app_path" ]]; then
     exit 1
 fi
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_path/Info.plist")"
-device_type='com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation'
+device_type='com.apple.CoreSimulator.SimDeviceType.iPhone-Air'
 
 # Use the installed tools as the source of truth; do not download a runtime.
 xcrun simctl list devicetypes --json > "$capture_dir/device-types.json"
@@ -32,21 +32,21 @@ folder = Path(sys.argv[1])
 device_type = sys.argv[2]
 types = json.loads((folder / 'device-types.json').read_text())['devicetypes']
 if not any(item['identifier'] == device_type for item in types):
-    raise SystemExit('The selected Xcode has no iPhone SE (3rd generation) device type.')
+    raise SystemExit('The installed simulator has no iPhone Air device type.')
 runtimes = json.loads((folder / 'runtimes.json').read_text())['runtimes']
 available = [item for item in runtimes
              if item.get('isAvailable')
              and '.SimRuntime.iOS-' in item['identifier']
-             and int(item['version'].split('.')[0]) >= 16]
+             and int(item['version'].split('.')[0]) >= 26]
 if not available:
-    raise SystemExit('No available iOS 16 or newer Simulator runtime is installed.')
+    raise SystemExit('No available iOS 26 or newer Simulator runtime is installed for iPhone Air.')
 selected = max(available, key=lambda item: tuple(int(n) for n in re.findall(r'\d+', item['version'])))
 (folder / 'selection.json').write_text(json.dumps({
     'deviceType': device_type,
     'runtime': selected['identifier'],
     'runtimeName': selected['name'],
-    'viewportPoints': {'width': 375, 'height': 667},
-    'expectedPixels': {'width': 750, 'height': 1334},
+    'viewportPoints': {'width': 420, 'height': 912},
+    'expectedPixels': {'width': 1260, 'height': 2736},
     'bindingImported': False,
 }, indent=2) + '\n')
 print(selected['identifier'])
@@ -62,7 +62,7 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-simulator_id="$(xcrun simctl create "VehicleBLE SE3 layout $(date +%s)" "$device_type" "$runtime_id")"
+simulator_id="$(xcrun simctl create "VehicleBLE Air layout $(date +%s)" "$device_type" "$runtime_id")"
 xcrun simctl boot "$simulator_id"
 xcrun simctl bootstatus "$simulator_id" -b
 xcrun simctl ui "$simulator_id" appearance light
@@ -92,25 +92,29 @@ fi
 xcrun simctl launch "$simulator_id" "$bundle_id"
 # Allow SwiftUI's first layout and system permission presentation to settle.
 sleep 5
-xcrun simctl io "$simulator_id" screenshot "$capture_dir/home-se3-375x667.png"
-image_size="$(/usr/bin/sips -g pixelWidth -g pixelHeight "$capture_dir/home-se3-375x667.png")"
+for appearance in light dark; do
+    xcrun simctl ui "$simulator_id" appearance "$appearance"
+    sleep 2
+    xcrun simctl io "$simulator_id" screenshot "$capture_dir/home-air-$appearance.png"
+done
+image_size="$(/usr/bin/sips -g pixelWidth -g pixelHeight "$capture_dir/home-air-dark.png")"
 printf '%s\n' "$image_size" > "$capture_dir/image-size.txt"
-if ! printf '%s\n' "$image_size" | /usr/bin/grep -q 'pixelWidth: 750' || \
-   ! printf '%s\n' "$image_size" | /usr/bin/grep -q 'pixelHeight: 1334'; then
-    echo "截图尺寸与 SE3 竖屏的 750×1334 像素不符。" >&2
+if ! printf '%s\n' "$image_size" | /usr/bin/grep -q 'pixelWidth: 1260' || \
+   ! printf '%s\n' "$image_size" | /usr/bin/grep -q 'pixelHeight: 2736'; then
+    echo "截图尺寸与用户 iPhone Air 竖屏的 1260×2736 像素不符。" >&2
     exit 1
 fi
 
 {
-    echo "iPhone SE (3rd generation): 375 x 667 points, 750 x 1334 pixels, portrait."
+    echo "iPhone Air: 420 x 912 points, 1260 x 2736 pixels, portrait; light and dark modes."
     echo "Runtime: $runtime_id"
     echo "Bundle: $bundle_id"
     echo "Binding: none imported; this is the real app's initial unbound state."
     echo "Privacy: $privacy_note"
-    echo "Review home-se3-375x667.png visually for all seven control buttons on the first screen."
+    echo "Review home-air-light.png and home-air-dark.png visually for first-screen controls and contrast."
     echo "A screenshot of a permission prompt or SpringBoard is NOT a passing layout check."
     echo "Simulator screenshots do not test Bluetooth, vehicle actions or the Files picker."
     xcodebuild -version
 } > "$capture_dir/CAPTURE-INFO.txt"
-echo "模拟器截图已保存：$capture_dir/home-se3-375x667.png"
+echo "iPhone Air 明暗模式截图已保存：$capture_dir"
 echo "$privacy_note"

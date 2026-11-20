@@ -80,7 +80,8 @@ struct BindingCredentials: Codable, CustomStringConvertible, CustomDebugStringCo
         try container.encodeIfPresent(carRole, forKey: .role)
     }
 
-    fileprivate static func imported(from data: Data) throws -> BindingCredentials {
+    static func imported(from data: Data) throws -> BindingCredentials {
+        guard data.count <= BindingStore.maximumImportBytes else { throw BindingStoreError.tooLarge }
         if let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
            let plist = object as? [String: Any] {
             if let version = plist["format_version"], decimalString(version) != "1" {

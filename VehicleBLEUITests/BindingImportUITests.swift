@@ -55,7 +55,45 @@ final class BindingImportUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
         try assertSavedBindingInSettings(app)
+        try verifyAutomaticConnectionPreference(app)
         captureInstalledHomeScreenIcon()
+    }
+
+    @MainActor
+    private func verifyAutomaticConnectionPreference(_ app: XCUIApplication) throws {
+        let initial = try automaticConnectionSwitch(in: app)
+        XCTAssertEqual(initial.value as? String, "1", "Open-app automatic connection defaults to enabled")
+        initial.tap()
+        XCTAssertEqual(initial.value as? String, "0")
+        app.buttons["完成"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
+
+        let restored = try automaticConnectionSwitch(in: app)
+        XCTAssertEqual(restored.value as? String, "0", "Automatic connection preference persists after relaunch")
+        restored.tap()
+        XCTAssertEqual(restored.value as? String, "1")
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Automatic connection setting enabled"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["完成"].tap()
+    }
+
+    @MainActor
+    private func automaticConnectionSwitch(in app: XCUIApplication) throws -> XCUIElement {
+        let settings = app.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["连接与设置"].waitForExistence(timeout: 10))
+        let toggle = app.switches["auto-connect-on-open"]
+        for _ in 0..<5 {
+            if toggle.exists && toggle.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(toggle.exists && toggle.isHittable, "Automatic connection setting must be accessible")
+        return toggle
     }
 
     @MainActor

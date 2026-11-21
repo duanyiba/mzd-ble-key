@@ -4,6 +4,14 @@ import UIKit
 
 struct ContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var controlIconSize: CGFloat = 20
+    @ScaledMetric(relativeTo: .subheadline) private var controlIconSlot: CGFloat = 28
+    @ScaledMetric(relativeTo: .subheadline) private var statusIconSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .subheadline) private var statusIconSlot: CGFloat = 20
+    @ScaledMetric(relativeTo: .body) private var actionIconSize: CGFloat = 18
+    @ScaledMetric(relativeTo: .body) private var actionIconSlot: CGFloat = 24
+    @ScaledMetric(relativeTo: .caption) private var resultIconSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .caption) private var resultIconSlot: CGFloat = 20
     @StateObject private var bluetooth = BLEController.shared
     @State private var exportURL: URL?
     @State private var exportError: String?
@@ -64,8 +72,12 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { activeSheet = .settings } label: {
-                        Label("设置", systemImage: "gearshape")
+                        Image(systemName: "gearshape")
+                            .font(.system(size: actionIconSize, weight: .semibold))
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("设置")
                 }
             }
             .sheet(item: $activeSheet, onDismiss: sheetDismissed) { presentation in
@@ -100,10 +112,17 @@ struct ContentView: View {
 
     private var compactStatus: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(connectionHeadline, systemImage: isReady ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
+            HStack(spacing: 6) {
+                Image(systemName: isReady ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
+                    .font(.system(size: statusIconSize, weight: .semibold))
+                    .frame(width: statusIconSlot)
+                    .accessibilityHidden(true)
+                Text(connectionHeadline)
+            }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(connectionColor)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .accessibilityElement(children: .combine)
             HStack(spacing: 6) {
                 statusIndicator("手机", value: bluetooth.bluetoothPoweredOn ? "蓝牙已开" : "蓝牙未就绪",
                                 color: bluetooth.bluetoothPoweredOn ? .blue : .gray)
@@ -127,18 +146,28 @@ struct ContentView: View {
     private var setupAction: some View {
         if !bluetooth.bindingLoaded {
             Button { beginImport() } label: {
-                Label("导入车辆绑定文件", systemImage: "square.and.arrow.down")
+                actionLabel("导入车辆绑定文件", image: "square.and.arrow.down")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(bluetooth.commandBusy)
         } else if !bluetooth.isConnected {
             Button { activeSheet = .settings } label: {
-                Label("连接车辆", systemImage: "antenna.radiowaves.left.and.right")
+                actionLabel("连接车辆", image: "antenna.radiowaves.left.and.right")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(bluetooth.commandBusy)
+        }
+    }
+
+    private func actionLabel(_ title: String, image: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: image)
+                .font(.system(size: actionIconSize, weight: .semibold))
+                .frame(width: actionIconSlot)
+                .accessibilityHidden(true)
+            Text(title)
         }
     }
 
@@ -228,14 +257,24 @@ struct ContentView: View {
             showFeedback("最近操作", message: bluetooth.commandResult)
         } label: {
             HStack(spacing: 8) {
-                if bluetooth.commandBusy { ProgressView().controlSize(.small) }
-                else { Image(systemName: "clock").foregroundStyle(.secondary) }
+                if bluetooth.commandBusy {
+                    ProgressView().controlSize(.small).frame(width: resultIconSlot)
+                } else {
+                    Image(systemName: "clock")
+                        .font(.system(size: resultIconSize, weight: .regular))
+                        .frame(width: resultIconSlot)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
                 Text(bluetooth.commandBusy ? "正在等待车辆响应…" : bluetooth.commandResult)
                     .font(.caption)
                     .foregroundStyle(.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: resultIconSize * 0.75, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .padding(10)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
@@ -262,7 +301,13 @@ struct ContentView: View {
     }
 
     private func controlLabel(_ title: String, image: String, enabled: Bool, rowHeight: CGFloat) -> some View {
-        Label(title, systemImage: image)
+        HStack(spacing: 8) {
+            Image(systemName: image)
+                .font(.system(size: controlIconSize, weight: .semibold))
+                .frame(width: controlIconSlot)
+                .accessibilityHidden(true)
+            Text(title)
+        }
             .font(.subheadline.weight(.semibold))
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             .fixedSize(horizontal: false, vertical: true)
@@ -463,12 +508,14 @@ struct ContentView: View {
                 }
                 .disabled(bluetooth.commandBusy)
             }
+            Toggle("打开 App 自动连接", isOn: $bluetooth.autoConnectOnOpen)
+                .accessibilityIdentifier("auto-connect-on-open")
             Toggle("断线后自动尝试重连", isOn: $bluetooth.autoReconnect)
             Button("断开连接", role: .destructive) { bluetooth.disconnect() }
         } header: {
             Text("连接车辆")
         } footer: {
-            Text("仅查找绑定车辆。自动重连最多连续尝试 5 次；关闭开关停止后续重试，取消当前连接请点“断开连接”。后台等待由 iOS 管理。")
+            Text("开启自动连接后，打开或切回 App 时会查找已保存车辆，最多查找 12 秒。主动断开后本次停止，下次打开再尝试。\n断线重连最多连续尝试 5 次；关闭开关停止后续重试。后台等待由 iOS 管理。")
         }
     }
 

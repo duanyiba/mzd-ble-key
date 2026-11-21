@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Original car-and-key artwork. Full opaque canvas: iOS supplies its own mask. -->
+  <rect x="0" y="0" width="1024" height="1024" fill="#102A3A"/>
+  <!-- Front-facing car: solid geometry stays legible at home-screen sizes. -->
+  <path fill="#F7FBFD" d="M 292 392 L 333 286 C 342 263 360 250 388 250 L 636 250 C 664 250 682 263 691 286 L 732 392 C 780 399 812 433 812 482 L 812 600 C 812 623 795 640 772 640 L 252 640 C 229 640 212 623 212 600 L 212 482 C 212 433 244 399 292 392 Z"/>
+  <path fill="#102A3A" d="M 389 302 L 635 302 C 642 302 648 306 651 313 L 681 392 L 343 392 L 373 313 C 376 306 382 302 389 302 Z"/>
+  <path fill="#F7FBFD" d="M 260 620 L 352 620 L 352 659 C 352 671 342 681 330 681 L 282 681 C 270 681 260 671 260 659 Z"/>
+  <path fill="#F7FBFD" d="M 672 620 L 764 620 L 764 659 C 764 671 754 681 742 681 L 694 681 C 682 681 672 671 672 659 Z"/>
+  <path fill="#102A3A" d="M 281 466 L 350 466 C 363 466 374 477 374 490 C 374 503 363 514 350 514 L 281 514 C 268 514 257 503 257 490 C 257 477 268 466 281 466 Z"/>
+  <path fill="#102A3A" d="M 674 466 L 743 466 C 756 466 767 477 767 490 C 767 503 756 514 743 514 L 674 514 C 661 514 650 503 650 490 C 650 477 661 466 674 466 Z"/>
+  <path fill="#102A3A" d="M 449 550 L 575 550 C 584 550 591 557 591 566 C 591 575 584 582 575 582 L 449 582 C 440 582 433 575 433 566 C 433 557 440 550 449 550 Z"/>
+  <!-- A separate key avoids fine details or resemblance to a vehicle brand. -->
+  <circle cx="357" cy="791" r="58" fill="#45CCD5"/>
+  <path fill="#45CCD5" d="M 397 769 L 674 769 L 674 811 L 648 811 L 648 843 L 612 843 L 612 811 L 573 811 L 573 843 L 537 843 L 537 811 L 397 811 Z"/>
+  <circle cx="357" cy="791" r="25" fill="#102A3A"/>
+</svg>

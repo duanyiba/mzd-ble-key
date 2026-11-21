@@ -55,6 +55,42 @@ final class BindingImportUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
         try assertSavedBindingInSettings(app)
+        captureInstalledHomeScreenIcon()
+    }
+
+    @MainActor
+    private func captureInstalledHomeScreenIcon() {
+        // Reuse this isolated iPhone Air run for visual review; do not create a
+        // separate icon test or change the binding assertions above.
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        guard springboard.wait(for: .runningForeground, timeout: 10) else {
+            let note = XCTAttachment(string: "SpringBoard did not become foreground; desktop icon needs manual review.")
+            note.name = "Installed app icon capture unavailable"
+            note.lifetime = .keepAlways
+            add(note)
+            return
+        }
+        let icon = springboard.icons.matching(identifier: "蓝牙车钥匙").firstMatch
+        _ = icon.waitForExistence(timeout: 3)
+        for page in 1...3 {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Installed app Home screen page \(page)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            if icon.exists && icon.isHittable {
+                let crop = XCTAttachment(screenshot: icon.screenshot())
+                crop.name = "Installed VehicleBLE app icon"
+                crop.lifetime = .keepAlways
+                add(crop)
+                return
+            }
+            if page < 3 { springboard.swipeLeft() }
+        }
+        let note = XCTAttachment(string: "The app icon was not located on the captured pages; inspect the screenshots before accepting the icon.")
+        note.name = "Installed app icon visibility not confirmed"
+        note.lifetime = .keepAlways
+        add(note)
     }
 
     @MainActor

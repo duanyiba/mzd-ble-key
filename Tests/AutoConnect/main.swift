@@ -54,6 +54,17 @@ struct Visit {
         environment.isActive = false
         policy.enteredForeground()
     }
+
+    mutating func adoptRestored(isAuthenticated: Bool = false,
+                               isCurrentRestoredPeripheral: Bool = true) -> Bool {
+        policy.adoptRestoredConnection(
+            enabled: environment.enabled,
+            hasBinding: environment.hasBinding,
+            isActive: environment.isActive,
+            isAuthenticated: isAuthenticated,
+            isCurrentRestoredPeripheral: isCurrentRestoredPeripheral
+        )
+    }
 }
 
 func run(_ label: String, _ body: () throws -> Void) throws {
@@ -410,6 +421,127 @@ do {
         try visit.check(.none, "duplicate active callback does not scan")
         visit.environment.hasConnectionOrScan = false
         try visit.check(.none, "later disconnection does not revive this visit's opportunity")
+    }
+
+    try run("restored pending connection gets one foreground timeout fallback") {
+        var visit = Visit()
+        visit.environment.hasConnectionOrScan = true
+        let token = visit.policy.attemptToken
+        try expect(visit.adoptRestored(), "foreground takes ownership of the current unverified restored connection")
+        try expect(visit.policy.attemptToken == token, "adoption keeps the visit token")
+        try visit.check(.none, "adopt before ordinary busy evaluation, without reconnecting or scanning")
+        try expect(!visit.adoptRestored(), "duplicate powered-on/active callback cannot adopt twice")
+        try expect(visit.policy.rememberedConnectionFailed(for: token), "restored timeout now permits the one fallback")
+        visit.environment.hasConnectionOrScan = false
+        visit.environment.isRetiring = true
+        try visit.check(.none, "wait for cancellation of the restored peripheral")
+        try expect(!visit.adoptRestored(), "late restore callback cannot replace pending fallback")
+        visit.environment.isRetiring = false
+        try visit.check(.startScan, "retirement completion releases exactly one scan")
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "duplicate timeout cannot authorize another scan")
+        try visit.check(.none, "scan timeout cannot restart the restored flow")
+    }
+
+    try run("restored powered-on callback before active does not consume the visit") {
+        var visit = Visit()
+        visit.environment.isActive = false
+        visit.environment.hasConnectionOrScan = true
+        let token = visit.policy.attemptToken
+        try expect(!visit.adoptRestored(), "do not adopt while launch is still inactive")
+        try visit.check(.none, "inactive busy evaluation waits instead of finishing the visit")
+        try expect(visit.policy.isPending && visit.policy.attemptToken == token, "pending restored opportunity survives callback ordering")
+        visit.environment.isActive = true
+        try expect(visit.adoptRestored(), "didBecomeActive adopts before the existing connection consumes pending")
+        try visit.check(.none, "existing restored connection continues without a second connect request")
+        visit.policy.connectionSucceeded(for: token)
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "authentication success revokes timeout fallback")
+    }
+
+    try run("already authenticated restored connection is never adopted") {
+        var visit = Visit()
+        visit.environment.hasConnectionOrScan = true
+        let token = visit.policy.attemptToken
+        try expect(!visit.adoptRestored(isAuthenticated: true), "live authenticated session keeps its own connection policy")
+        try expect(visit.policy.attemptToken == token, "rejected adoption does not replace the visit")
+        try visit.check(.none, "existing authenticated connection consumes automatic discovery")
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "a later ordinary disconnect is not an initial restore failure")
+    }
+
+    try run("manual or unrelated peripheral cannot become a restored automatic attempt") {
+        var visit = Visit()
+        visit.environment.hasConnectionOrScan = true
+        let token = visit.policy.attemptToken
+        try expect(!visit.adoptRestored(isCurrentRestoredPeripheral: false), "only the controller's current restored peripheral qualifies")
+        try expect(visit.policy.attemptToken == token && visit.policy.isPending, "rejected adoption leaves policy state alone")
+        try visit.check(.none, "ordinary manual connection remains undisturbed")
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "manual attempt cannot claim automatic fallback")
+    }
+
+    try run("background restoration waits for a real active foreground visit") {
+        var visit = Visit(initiallyInBackground: true)
+        visit.environment.hasConnectionOrScan = true
+        try expect(!visit.adoptRestored(), "background restoration must not be adopted for scanning")
+        try visit.check(.none, "background restore never scans")
+        visit.beginForegroundTransition()
+        try expect(!visit.adoptRestored(), "willEnterForeground still waits for active")
+        try visit.check(.none, "inactive foreground transition never scans")
+        visit.environment.isActive = true
+        try expect(visit.adoptRestored(), "active foreground can adopt the preserved restored connection")
+        let token = visit.policy.attemptToken
+        try expect(visit.policy.rememberedConnectionFailed(for: token), "foreground timeout is eligible for fallback")
+    }
+
+    for prohibition in ["setting off", "no binding"] {
+        try run("restored adoption denied with \(prohibition)") {
+            var visit = Visit()
+            visit.environment.hasConnectionOrScan = true
+            if prohibition == "setting off" { visit.environment.enabled = false }
+            else { visit.environment.hasBinding = false }
+            let token = visit.policy.attemptToken
+            try expect(!visit.adoptRestored(), "adoption requires both authorization gates")
+            try expect(visit.policy.attemptToken == token, "adoption rejection is side-effect free")
+            try visit.check(.none, "ordinary evaluation cannot start discovery")
+            try expect(!visit.policy.rememberedConnectionFailed(for: token), "no adopted attempt means no timeout fallback")
+        }
+    }
+
+    for cancellation in ["manual cancel", "setting off", "background", "binding replacement"] {
+        try run("cancel restored attempt before timeout: \(cancellation)") {
+            var visit = Visit()
+            visit.environment.hasConnectionOrScan = true
+            try expect(visit.adoptRestored(), "adopt the restored pending connection")
+            let oldToken = visit.policy.attemptToken
+            if cancellation == "background" { visit.enterBackground() }
+            else {
+                visit.policy.cancelCurrentVisit()
+                if cancellation == "setting off" { visit.environment.enabled = false }
+                if cancellation == "binding replacement" { visit.environment.hasBinding = false }
+            }
+            try expect(!visit.policy.rememberedConnectionFailed(for: oldToken), "late restored timeout cannot revive fallback")
+            visit.environment.hasConnectionOrScan = false
+            try expect(!visit.adoptRestored(), "late restore callback cannot reclaim the cancelled visit")
+            try visit.check(.none, "old cancellation completion cannot start scanning")
+        }
+
+        try run("cancel restored fallback during retirement: \(cancellation)") {
+            var visit = Visit()
+            visit.environment.hasConnectionOrScan = true
+            try expect(visit.adoptRestored(), "adopt the restored connection")
+            let oldToken = visit.policy.attemptToken
+            try expect(visit.policy.rememberedConnectionFailed(for: oldToken), "timeout grants fallback")
+            visit.environment.hasConnectionOrScan = false
+            visit.environment.isRetiring = true
+            try visit.check(.none, "old peripheral is still cancelling")
+            if cancellation == "background" { visit.enterBackground() }
+            else {
+                visit.policy.cancelCurrentVisit()
+                if cancellation == "setting off" { visit.environment.enabled = false }
+                if cancellation == "binding replacement" { visit.environment.hasBinding = false }
+            }
+            visit.environment.isRetiring = false
+            try visit.check(.none, "late retirement completion cannot start cancelled fallback")
+            try expect(!visit.policy.rememberedConnectionFailed(for: oldToken), "duplicate old timeout stays obsolete")
+        }
     }
 
     let vehicle: UInt64 = 9_007_199_254_740_993

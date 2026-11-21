@@ -44,7 +44,7 @@ xcodebuild \
     -derivedDataPath "$project_root/build/DeviceDerivedData" \
     -allowProvisioningUpdates \
     "DEVELOPMENT_TEAM=$TEAM_ID" \
-    "PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID" \
+    "VEHICLEBLE_BUNDLE_ID=$BUNDLE_ID" \
     CODE_SIGN_STYLE=Automatic \
     archive
 

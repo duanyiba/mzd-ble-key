@@ -18,6 +18,7 @@ struct ContentView: View {
     @State private var isConfirmingClear = false
     @State private var isConfirmingCommand = false
     @State private var pendingCommand: VehicleCommand?
+    @State private var pendingWidgetRoute: VehicleWidgetRoute?
     @State private var bindingMessage: String?
     @State private var selectedEngineMinutes = 15
     @State private var activeSheet: BindingPresentation?
@@ -46,6 +47,7 @@ struct ContentView: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         compactStatus
+                        widgetShortcutPanel
                         setupAction
                         controlGrid(rowHeight: controlRowHeight(availableHeight: geometry.size.height))
                         durationMenu
@@ -80,6 +82,7 @@ struct ContentView: View {
                     .accessibilityLabel("设置")
                 }
             }
+            .onOpenURL(perform: handleWidgetURL)
             .sheet(item: $activeSheet, onDismiss: sheetDismissed) { presentation in
                 sheetContent(presentation)
             }
@@ -91,20 +94,29 @@ struct ContentView: View {
             .confirmationDialog(pendingCommand?.title ?? "确认操作", isPresented: $isConfirmingCommand,
                                 titleVisibility: .visible, presenting: pendingCommand) { command in
                 Button("确认\(command.title)") {
-                    guard isCommandEnabled(command) else { pendingCommand = nil; return }
+                    guard UIApplication.shared.applicationState == .active,
+                          isCommandEnabled(command) else { pendingCommand = nil; return }
                     if command == .startEngine {
                         bluetooth.sendCommand(command, engineDuration: UInt8(selectedEngineMinutes))
                     } else {
                         bluetooth.sendCommand(command)
                     }
                     pendingCommand = nil
+                    pendingWidgetRoute = nil
                 }
-                Button("取消", role: .cancel) { pendingCommand = nil }
+                Button("取消", role: .cancel) {
+                    pendingCommand = nil
+                    pendingWidgetRoute = nil
+                }
             } message: { command in
                 if command == .startEngine {
                     Text("请求启动，设置时长 \(selectedEngineMinutes) 分钟。请确认车辆已上锁、处于停车挡且不在维修中，并确保所在位置通风。")
-                } else {
+                } else if command == .stopEngine {
                     Text("请确认车辆已安全停稳，再停止发动机。")
+                } else if command == .openTrunk {
+                    Text("请确认车辆和后备箱周围安全。此命令切换后备箱状态，实际开关能力由车辆决定。")
+                } else {
+                    Text("请确认现在对当前车辆执行\(command.title)。收到回包后仍需核对车辆实际状态。")
                 }
             }
         }
@@ -121,8 +133,9 @@ struct ContentView: View {
             }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(connectionColor)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .accessibilityElement(children: .combine)
+                .onTapGesture { showFeedback("连接状态", message: bluetooth.stateText) }
             HStack(spacing: 6) {
                 statusIndicator("手机", value: bluetooth.bluetoothPoweredOn ? "蓝牙已开" : "蓝牙未就绪",
                                 color: bluetooth.bluetoothPoweredOn ? .blue : .gray)
@@ -172,22 +185,14 @@ struct ContentView: View {
     }
 
     private var connectionHeadline: String {
-        if isReady {
-            return bluetooth.vehicleControlsAllowed ? "蓝牙已连接 · 可以操作" : "已连接 · 操作暂不可用"
-        }
-        if !bluetooth.bluetoothPoweredOn { return "手机蓝牙未就绪" }
-        if bluetooth.isConnected { return "车辆已连接 · 等待鉴权" }
-        switch bluetooth.connectionPhase {
-        case .scanning: return "正在查找车辆"
-        case .connecting, .reconnecting: return "正在连接车辆"
-        default: return "车辆蓝牙未连接"
-        }
+        bluetooth.stateText
     }
 
     private var connectionColor: Color {
         if isReady { return bluetooth.vehicleControlsAllowed ? .green : .blue }
         if bluetooth.isConnected { return .blue }
         if bluetooth.connectionPhase == .unavailable { return .red }
+        if bluetooth.connectionPhase == .disconnected { return .orange }
         if [.scanning, .connecting, .reconnecting].contains(bluetooth.connectionPhase) { return .blue }
         return .gray
     }
@@ -200,8 +205,11 @@ struct ContentView: View {
 
     private var authenticationText: String {
         if isReady { return "已通过" }
-        if bluetooth.connectionPhase == .authenticating { return "鉴权中" }
-        return "未完成"
+        switch bluetooth.connectionPhase {
+        case .authenticating: return "进行中"
+        case .disconnected, .unavailable: return "未完成"
+        default: return "待开始"
+        }
     }
 
     private func statusIndicator(_ title: String, value: String, color: Color) -> some View {
@@ -214,7 +222,88 @@ struct ContentView: View {
     }
 
     private func controlRowHeight(availableHeight: CGFloat) -> CGFloat {
-        min(96, max(52, (availableHeight - 370) / 4))
+        let shortcutSpace: CGFloat = pendingWidgetRoute == nil ? 0 : 106
+        return min(96, max(52, (availableHeight - 390 - shortcutSpace) / 4))
+    }
+
+    @ViewBuilder
+    private var widgetShortcutPanel: some View {
+        if let route = pendingWidgetRoute {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("小组件快捷操作").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("取消") {
+                        pendingWidgetRoute = nil
+                        pendingCommand = nil
+                    }
+                    .font(.subheadline)
+                    .accessibilityIdentifier("widget-shortcut-cancel")
+                }
+                if case .action(let action) = route {
+                    Button("确认\(action.title)") { confirmWidgetAction(action) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!canSendCommand)
+                        .accessibilityIdentifier("widget-confirm-command")
+                } else {
+                    HStack {
+                        ForEach(VehicleWidgetAction.allCases, id: \.self) { action in
+                            Button(action.title) { pendingWidgetRoute = .action(action) }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("widget-shortcut-" + action.rawValue)
+                        }
+                    }
+                }
+                Text(widgetShortcutExplanation)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("widget-shortcut-panel")
+        }
+    }
+
+    private var widgetShortcutExplanation: String {
+        if !bluetooth.bindingLoaded { return "请先导入车辆资料；尚未发送操作。" }
+        if bluetooth.commandBusy { return "请等待当前操作结束，再确认；不会自动发送。" }
+        if canSendCommand {
+            if pendingWidgetRoute == .action(.trunk) {
+                return "确认周围安全后操作；命令切换后备箱状态，具体能力由车辆决定。"
+            }
+            return "请核对车辆；点击确认后发送一次操作。"
+        }
+        if !isReady && !bluetooth.autoConnectOnOpen { return "自动连接已关闭，请先在设置中连接车辆。" }
+        if isReady { return bluetooth.vehicleControlRestriction }
+        return "等待连接与车辆鉴权完成；不会自动发送操作。"
+    }
+
+    private func handleWidgetURL(_ url: URL) {
+        guard let route = VehicleWidgetRoute.parse(url) else { return }
+        // A deep link is navigation only. No command is queued for automatic delivery.
+        pendingWidgetRoute = route
+        pendingCommand = nil
+        isConfirmingCommand = false
+        isShowingFeedback = false
+        if activeSheet == .settings { activeSheet = nil }
+    }
+
+    private func confirmWidgetAction(_ action: VehicleWidgetAction) {
+        let command: VehicleCommand
+        switch action {
+        case .unlock: command = .unlock
+        case .lock: command = .lock
+        case .trunk: command = .openTrunk
+        }
+        guard UIApplication.shared.applicationState == .active,
+              pendingWidgetRoute == .action(action), isCommandEnabled(command) else { return }
+        // This explicitly labelled card button is the confirmation. Opening a URL never sends.
+        pendingWidgetRoute = nil
+        pendingCommand = nil
+        bluetooth.sendCommand(command)
     }
 
     private func controlGrid(rowHeight: CGFloat) -> some View {
@@ -287,6 +376,7 @@ struct ContentView: View {
     private func commandButton(_ command: VehicleCommand, rowHeight: CGFloat) -> some View {
         Button {
             guard isCommandEnabled(command) else { return }
+            pendingWidgetRoute = nil
             if command.requiresConfirmation {
                 pendingCommand = command
                 isConfirmingCommand = true
@@ -477,13 +567,13 @@ struct ContentView: View {
                 else { bluetooth.startScan() }
             } label: {
                 HStack {
-                    Label(bluetooth.isScanning ? "停止扫描" : "查找绑定车辆",
+                    Label(bluetooth.isReleasingConnection ? "等待连接释放" : (bluetooth.isScanning ? "停止扫描" : "查找绑定车辆"),
                           systemImage: bluetooth.isScanning ? "stop.circle" : "magnifyingglass")
                     Spacer()
                     if bluetooth.isScanning { ProgressView() }
                 }
             }
-            .disabled(!bluetooth.bindingLoaded || !bluetooth.bluetoothPoweredOn || bluetooth.commandBusy)
+            .disabled(!canChangeScan)
 
             if bluetooth.devices.isEmpty {
                 Text(bluetooth.isScanning ? "正在寻找绑定车辆的蓝牙广播…" : "靠近车辆后扫描，点按匹配车辆即可连接。")
@@ -517,6 +607,13 @@ struct ContentView: View {
         } footer: {
             Text("开启自动连接后，打开或切回 App 时优先连接记住的车辆，失败再查找，最多查找 12 秒。主动断开后本次停止，下次打开再尝试。\n断线重连最多连续尝试 5 次；关闭开关停止后续重试。后台等待由 iOS 管理。")
         }
+    }
+
+    private var canChangeScan: Bool {
+        guard bluetooth.bindingLoaded, bluetooth.bluetoothPoweredOn, !bluetooth.commandBusy,
+              !bluetooth.isReleasingConnection, !bluetooth.isConnected else { return false }
+        return ![.connecting, .reconnecting, .discovering, .subscribing, .authenticating, .ready]
+            .contains(bluetooth.connectionPhase)
     }
 
     private var bindingSection: some View {

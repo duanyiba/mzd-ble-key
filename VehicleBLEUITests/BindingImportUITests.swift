@@ -55,7 +55,57 @@ final class BindingImportUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
         try assertSavedBindingInSettings(app)
+        try verifyAutomaticConnectionPreference(app)
         captureInstalledHomeScreenIcon()
+    }
+
+    @MainActor
+    private func verifyAutomaticConnectionPreference(_ app: XCUIApplication) throws {
+        let initial = try automaticConnectionSwitch(in: app)
+        XCTAssertEqual(initial.value as? String, "1", "Open-app automatic connection defaults to enabled")
+        setAutomaticConnectionSwitch(initial, to: false)
+        app.buttons["完成"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
+
+        let restored = try automaticConnectionSwitch(in: app)
+        XCTAssertEqual(restored.value as? String, "0", "Automatic connection preference persists after relaunch")
+        setAutomaticConnectionSwitch(restored, to: true)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Automatic connection setting enabled"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["完成"].tap()
+    }
+
+    @MainActor
+    private func setAutomaticConnectionSwitch(_ toggle: XCUIElement, to enabled: Bool) {
+        XCTAssertTrue(toggle.isEnabled)
+        // SwiftUI exposes the label and slider as one wide Switch element.
+        // The recorded default tap hit the row center, outside the actual slider.
+        let inset = min(CGFloat(30), toggle.frame.width / 2)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -inset, dy: 0)).tap()
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", enabled ? "1" : "0"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
+                       "Tapping the switch slider must update the preference")
+    }
+
+    @MainActor
+    private func automaticConnectionSwitch(in app: XCUIApplication) throws -> XCUIElement {
+        let settings = app.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["连接与设置"].waitForExistence(timeout: 10))
+        let toggle = app.switches["auto-connect-on-open"]
+        for _ in 0..<5 {
+            if toggle.exists && toggle.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(toggle.exists && toggle.isHittable, "Automatic connection setting must be accessible")
+        return toggle
     }
 
     @MainActor

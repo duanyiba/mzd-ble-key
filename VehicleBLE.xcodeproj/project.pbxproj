@@ -13,6 +13,7 @@
 		A10000000000000000000007 /* BindingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* BindingStore.swift */; };
 		A10000000000000000000008 /* TBoxCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* TBoxCodec.swift */; };
 		A10000000000000000000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Assets.xcassets */; };
+		A1000000000000000000000A /* ForegroundAutoConnectPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* ForegroundAutoConnectPolicy.swift */; };
 		B10000000000000000000001 /* BindingImportUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* BindingImportUITests.swift */; };
 /* End PBXBuildFile section */
 
@@ -36,6 +37,7 @@
 		A20000000000000000000007 /* BindingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BindingStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* TBoxCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxCodec.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A2000000000000000000000A /* ForegroundAutoConnectPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundAutoConnectPolicy.swift; sourceTree = "<group>"; };
 		B20000000000000000000001 /* BindingImportUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BindingImportUITests.swift; sourceTree = "<group>"; };
 		B20000000000000000000002 /* VehicleBLEUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VehicleBLEUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -74,6 +76,7 @@
 				A20000000000000000000004 /* Models.swift */,
 				A20000000000000000000007 /* BindingStore.swift */,
 				A20000000000000000000008 /* TBoxCodec.swift */,
+				A2000000000000000000000A /* ForegroundAutoConnectPolicy.swift */,
 				A20000000000000000000009 /* Assets.xcassets */,
 				A20000000000000000000005 /* Info.plist */,
 			);
@@ -184,6 +187,7 @@
 				A10000000000000000000004 /* Models.swift in Sources */,
 				A10000000000000000000007 /* BindingStore.swift in Sources */,
 				A10000000000000000000008 /* TBoxCodec.swift in Sources */,
+				A1000000000000000000000A /* ForegroundAutoConnectPolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -202,10 +206,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 0.2.3;
+				MARKETING_VERSION = 0.2.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -219,10 +223,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 0.2.3;
+				MARKETING_VERSION = 0.2.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -271,11 +275,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VehicleBLE/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-				MARKETING_VERSION = 0.2.3;
+				MARKETING_VERSION = 0.2.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -290,11 +294,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VehicleBLE/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-				MARKETING_VERSION = 0.2.3;
+				MARKETING_VERSION = 0.2.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

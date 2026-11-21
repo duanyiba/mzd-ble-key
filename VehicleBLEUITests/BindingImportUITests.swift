@@ -63,8 +63,7 @@ final class BindingImportUITests: XCTestCase {
     private func verifyAutomaticConnectionPreference(_ app: XCUIApplication) throws {
         let initial = try automaticConnectionSwitch(in: app)
         XCTAssertEqual(initial.value as? String, "1", "Open-app automatic connection defaults to enabled")
-        initial.tap()
-        XCTAssertEqual(initial.value as? String, "0")
+        setAutomaticConnectionSwitch(initial, to: false)
         app.buttons["完成"].tap()
         app.terminate()
         app.launch()
@@ -72,13 +71,26 @@ final class BindingImportUITests: XCTestCase {
 
         let restored = try automaticConnectionSwitch(in: app)
         XCTAssertEqual(restored.value as? String, "0", "Automatic connection preference persists after relaunch")
-        restored.tap()
-        XCTAssertEqual(restored.value as? String, "1")
+        setAutomaticConnectionSwitch(restored, to: true)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Automatic connection setting enabled"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         app.buttons["完成"].tap()
+    }
+
+    @MainActor
+    private func setAutomaticConnectionSwitch(_ toggle: XCUIElement, to enabled: Bool) {
+        XCTAssertTrue(toggle.isEnabled)
+        // SwiftUI exposes the label and slider as one wide Switch element.
+        // The recorded default tap hit the row center, outside the actual slider.
+        let inset = min(CGFloat(30), toggle.frame.width / 2)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -inset, dy: 0)).tap()
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", enabled ? "1" : "0"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
+                       "Tapping the switch slider must update the preference")
     }
 
     @MainActor

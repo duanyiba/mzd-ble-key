@@ -56,7 +56,45 @@ final class BindingImportUITests: XCTestCase {
         XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
         try assertSavedBindingInSettings(app)
         try verifyAutomaticConnectionPreference(app)
+        try verifyWidgetShortcutRoutes(app)
         captureInstalledHomeScreenIcon()
+    }
+
+    @MainActor
+    private func verifyWidgetShortcutRoutes(_ app: XCUIApplication) throws {
+        guard #available(iOS 16.4, *) else {
+            throw XCTSkip("URL-based UI checks require iOS 16.4 or later")
+        }
+        // Exercise real OS URL delivery, not a test-only application launch flag.
+        // This simulator cannot authenticate a vehicle; every confirmation must
+        // remain disabled and opening a shortcut must never send an operation.
+        for action in ["unlock", "lock", "trunk"] {
+            app.open(URL(string: "vehicleble://widget/\(action)")!)
+            let panel = app.descendants(matching: .any)["widget-shortcut-panel"].firstMatch
+            XCTAssertTrue(panel.waitForExistence(timeout: 10), "\(action) URL must reveal its confirmation panel")
+            let confirm = app.buttons["widget-confirm-command"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            XCTAssertFalse(confirm.isEnabled, "A shortcut must require completed vehicle authentication")
+            XCTAssertTrue(app.buttons["最近操作：尚未发送操作"].exists, "Opening a shortcut must not send a vehicle command")
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Widget shortcut \(action) awaiting vehicle authentication"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.buttons["widget-shortcut-cancel"].tap()
+            XCTAssertFalse(panel.exists, "Cancel must remove the pending shortcut")
+        }
+
+        app.open(URL(string: "vehicleble://widget/panel")!)
+        let panel = app.descendants(matching: .any)["widget-shortcut-panel"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        for action in ["unlock", "lock", "trunk"] {
+            XCTAssertTrue(app.buttons["widget-shortcut-\(action)"].exists)
+        }
+        app.buttons["widget-shortcut-cancel"].tap()
+
+        app.open(URL(string: "vehicleble://widget/startEngine")!)
+        XCTAssertFalse(panel.waitForExistence(timeout: 2), "Unsupported widget actions must be ignored")
+        XCTAssertTrue(app.buttons["最近操作：尚未发送操作"].exists)
     }
 
     @MainActor
@@ -133,6 +171,7 @@ final class BindingImportUITests: XCTestCase {
                 crop.name = "Installed VehicleBLE app icon"
                 crop.lifetime = .keepAlways
                 add(crop)
+                captureWidgetGalleryIfAvailable(icon: icon, springboard: springboard)
                 return
             }
             if page < 3 { springboard.swipeLeft() }
@@ -141,6 +180,48 @@ final class BindingImportUITests: XCTestCase {
         note.name = "Installed app icon visibility not confirmed"
         note.lifetime = .keepAlways
         add(note)
+    }
+
+    @MainActor
+    private func captureWidgetGalleryIfAvailable(icon: XCUIElement, springboard: XCUIApplication) {
+        // SpringBoard labels vary across iOS versions. Gallery rendering is
+        // optional evidence; application URL/gating assertions above are required.
+        func note(_ text: String) {
+            let attachment = XCTAttachment(string: text)
+            attachment.name = "Widget gallery capture note"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        func button(_ labels: [String]) -> XCUIElement {
+            springboard.buttons.matching(NSPredicate(format: "label IN %@", labels as NSArray)).firstMatch
+        }
+        icon.press(forDuration: 1.5)
+        let editHome = button(["Edit Home Screen", "编辑主屏幕"])
+        guard editHome.waitForExistence(timeout: 3) else { note("Home-screen editing menu unavailable"); return }
+        editHome.tap()
+        let edit = button(["Edit", "编辑"])
+        guard edit.waitForExistence(timeout: 3) else { note("Home-screen Edit button unavailable"); return }
+        edit.tap()
+        let addWidget = button(["Add Widget", "Add Widgets", "添加小组件"])
+        guard addWidget.waitForExistence(timeout: 3) else { note("Add Widget menu unavailable"); return }
+        addWidget.tap()
+        let search = springboard.searchFields.firstMatch
+        guard search.waitForExistence(timeout: 5) else { note("Widget gallery search unavailable"); return }
+        search.tap()
+        search.typeText("蓝牙车钥匙")
+        let result = springboard.staticTexts["蓝牙车钥匙"].firstMatch
+        guard result.waitForExistence(timeout: 5), result.isHittable else {
+            note("VehicleBLE widget not located in gallery search; inspect installation on device")
+            return
+        }
+        result.tap()
+        for name in ["Widget gallery small preview", "Widget gallery medium preview"] {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            if name.contains("small") { springboard.swipeLeft() }
+        }
     }
 
     @MainActor

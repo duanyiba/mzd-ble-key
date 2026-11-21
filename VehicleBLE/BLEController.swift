@@ -16,6 +16,7 @@ final class BLEController: NSObject, ObservableObject {
     @Published private(set) var logs: [String] = []
     @Published private(set) var isScanning = false
     @Published private(set) var isConnected = false
+    @Published private(set) var isReleasingConnection = false
     @Published private(set) var selectedID: UUID?
     @Published private(set) var bindingLoaded = false
     @Published private(set) var bluetoothPoweredOn = false
@@ -72,6 +73,7 @@ final class BLEController: NSObject, ObservableObject {
     // the same object is not started until its previous cancellation completes.
     private var knownPeripherals: [UUID: CBPeripheral] = [:]
     private var activePeripheral: CBPeripheral?
+    private weak var restoredPeripheral: CBPeripheral?
     private var retiringPeripherals: [UUID: CBPeripheral] = [:]
     private var retirementDeadlines: [UUID: DispatchWorkItem] = [:]
     private var deferredManualConnection: UUID?
@@ -113,6 +115,14 @@ final class BLEController: NSObject, ObservableObject {
 
     private enum ExchangeKind {
         case challenge, authentication, command(VehicleCommand)
+
+        var diagnosticStage: String {
+            switch self {
+            case .challenge: return "鉴权挑战"
+            case .authentication: return "最终鉴权"
+            case .command(let command): return "\(command.title)指令"
+            }
+        }
     }
 
     private struct Exchange {
@@ -300,6 +310,7 @@ final class BLEController: NSObject, ObservableObject {
         foregroundAutoConnectPolicy.cancelCurrentVisit()
         foregroundAutoConnectionID = nil
         foregroundAutoAttemptToken = nil
+        restoredPeripheral = nil
         stopScanInternally()
         cancelRetry()
         deferredManualConnection = nil
@@ -333,6 +344,7 @@ final class BLEController: NSObject, ObservableObject {
     }
 
     private func forgetSelectedVehicle() {
+        restoredPeripheral = nil
         rememberedVehicleStore.clear()
         selectedID = nil
         defaults.removeObject(forKey: Keys.selected)
@@ -422,6 +434,22 @@ final class BLEController: NSObject, ObservableObject {
 
     private func evaluateForegroundAutoConnect() {
         guard central != nil else { return }
+        if let peripheral = activePeripheral {
+            let isRestored = restoredPeripheral === peripheral && isCurrent(peripheral)
+                && [.connecting, .connected].contains(peripheral.state)
+                && [.connecting, .discovering, .subscribing, .authenticating].contains(connectionPhase)
+            if foregroundAutoConnectPolicy.adoptRestoredConnection(
+                enabled: autoConnectOnOpen,
+                hasBinding: bindingLoaded && BindingStore.shared.credentials != nil,
+                isActive: UIApplication.shared.applicationState == .active,
+                isAuthenticated: isAuthenticated,
+                isCurrentRestoredPeripheral: isRestored
+            ) {
+                foregroundAutoConnectionID = peripheral.identifier
+                foregroundAutoAttemptToken = foregroundAutoConnectPolicy.attemptToken
+                record("前台接管尚未完成的系统恢复连接；失败后限时查找，不重复连接或鉴权")
+            }
+        }
         // A matching advertisement can arrive while a permission prompt or
         // Control Center makes the app inactive. Keep the scan bounded, and only
         // use its already-validated result if the same scan is still running.
@@ -665,6 +693,7 @@ final class BLEController: NSObject, ObservableObject {
 
     private func releaseActive(_ peripheral: CBPeripheral, cancel: Bool) {
         guard activePeripheral === peripheral else { return }
+        if restoredPeripheral === peripheral { restoredPeripheral = nil }
         cancelConnectionDeadline()
         resetProtocol()
         stableConnectionWork?.cancel()
@@ -676,6 +705,7 @@ final class BLEController: NSObject, ObservableObject {
         isConnected = false
         guard cancel, peripheral.state != .disconnected else { return }
         retiringPeripherals[peripheral.identifier] = peripheral
+        isReleasingConnection = !retiringPeripherals.isEmpty
         central.cancelPeripheralConnection(peripheral)
         retirementDeadlines[peripheral.identifier]?.cancel()
         let id = peripheral.identifier
@@ -698,6 +728,7 @@ final class BLEController: NSObject, ObservableObject {
         guard retiringPeripherals[id] === peripheral else { return false }
         retirementDeadlines.removeValue(forKey: id)?.cancel()
         retiringPeripherals.removeValue(forKey: id)
+        isReleasingConnection = !retiringPeripherals.isEmpty
         if deferredManualConnection == id, sessionWanted, selectedID == id {
             deferredManualConnection = nil
             beginConnection(to: id)
@@ -788,6 +819,7 @@ final class BLEController: NSObject, ObservableObject {
         cancelConnectionDeadline()
         retriesSuspended = false
         isAuthenticated = true
+        restoredPeripheral = nil
         if let credentials = BindingStore.shared.credentials {
             rememberedVehicleStore.rememberAuthenticated(peripheralID: peripheral.identifier,
                                                          vehicleNumber: credentials.deviceNumber)
@@ -840,7 +872,6 @@ final class BLEController: NSObject, ObservableObject {
             return
         }
         cancelConnectionDeadline()
-        setState("蓝牙已连接，正在鉴权", phase: .authenticating)
         // The supplied vehicle capture uses the four-byte owner handshake.
         sendExchange(.challenge, type: 0x01, subtype: 0x01, body: [], peripheral: peripheral)
     }
@@ -856,6 +887,14 @@ final class BLEController: NSObject, ObservableObject {
         nextSequence &+= 1
         let frame = TBoxCodec.header(type: type, subtype: subtype, sequence: exchange.sequence) + body
         pendingExchange = exchange
+        switch kind {
+        case .challenge:
+            setState("蓝牙已连接，正在获取车辆鉴权挑战", phase: .authenticating)
+        case .authentication:
+            setState("蓝牙已连接，正在提交最终鉴权", phase: .authenticating)
+        case .command: break
+        }
+        record("\(kind.diagnosticStage)：已提交，等待写入确认和匹配回包")
         armProtocolDeadline(exchange, peripheral: peripheral)
         peripheral.writeValue(Data(frame), for: characteristic, type: .withResponse)
     }
@@ -873,11 +912,12 @@ final class BLEController: NSObject, ObservableObject {
 
     private func exchangeTimedOut(_ token: UUID, peripheral: CBPeripheral) {
         guard isCurrent(peripheral), let exchange = pendingExchange, exchange.token == token else { return }
+        record("\(exchange.kind.diagnosticStage)超时：写入确认\(exchange.writeAcknowledged ? "已收到" : "未收到")，匹配回包\(exchange.response != nil ? "已收到" : "未收到")")
         if case .command = exchange.kind {
             commandResult = "操作回包超时，结果未确认；请检查车辆，不会自动重发"
             commandBusy = false
         }
-        failCurrent(peripheral, message: "车辆应答超时，已结束当前会话")
+        failCurrent(peripheral, message: "\(exchange.kind.diagnosticStage)超时，已结束当前会话")
     }
 
     private func handleValue(_ bytes: [UInt8], peripheral: CBPeripheral) {
@@ -901,10 +941,17 @@ final class BLEController: NSObject, ObservableObject {
                 vehicleStatusExpiryWork = expiry
                 DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: expiry)
                 record("收到车辆状态更新；实际门锁与停车挡仍需实车确认")
+            } else if !isAuthenticated {
+                record("忽略状态推送：鉴权尚未完成，不能把状态推送当作鉴权回包")
+            } else {
+                record("忽略状态推送：长度不符合协议")
             }
             return
         }
-        guard var exchange = pendingExchange else { return }
+        guard var exchange = pendingExchange else {
+            record("忽略车辆回包：当前没有待处理的协议步骤")
+            return
+        }
         let sequence = (UInt16(bytes[2]) << 8) | UInt16(bytes[3])
         let expectedType: UInt8
         let expectedSubtype: UInt8
@@ -913,8 +960,22 @@ final class BLEController: NSObject, ObservableObject {
         case .authentication: expectedType = 0x81; expectedSubtype = 0x02
         case .command: expectedType = 0x82; expectedSubtype = 0x00
         }
-        guard bytes.count == 20, bytes[0] == expectedType, bytes[1] == expectedSubtype,
-              sequence == exchange.sequence, exchange.response == nil else { return }
+        guard bytes.count == 20 else {
+            record("\(exchange.kind.diagnosticStage)：忽略长度不符合协议的回包")
+            return
+        }
+        guard bytes[0] == expectedType, bytes[1] == expectedSubtype else {
+            record("\(exchange.kind.diagnosticStage)：忽略不属于当前步骤的回包")
+            return
+        }
+        guard sequence == exchange.sequence else {
+            record("\(exchange.kind.diagnosticStage)：忽略序号不匹配的回包")
+            return
+        }
+        guard exchange.response == nil else {
+            record("\(exchange.kind.diagnosticStage)：忽略重复回包")
+            return
+        }
         if case .command(let command) = exchange.kind {
             guard bytes[4] == TBoxCodec.acknowledgementOpcode(for: command) else {
                 record("收到其他操作的应答，继续等待本次指令回包")
@@ -925,6 +986,7 @@ final class BLEController: NSObject, ObservableObject {
         // issue a second write while the first write acknowledgement is pending.
         exchange.response = bytes
         pendingExchange = exchange
+        record("\(exchange.kind.diagnosticStage)：收到匹配回包，写入确认\(exchange.writeAcknowledged ? "已到达" : "仍待到达")")
         finishExchangeIfComplete(peripheral)
     }
 
@@ -957,6 +1019,7 @@ final class BLEController: NSObject, ObservableObject {
             }
         case .authentication:
             guard response[4] == 0 else {
+                record("最终鉴权：车辆明确返回拒绝，本次不自动重试")
                 retriesSuspended = true
                 failCurrent(peripheral, message: "车辆拒绝鉴权，请核对当前绑定资料", allowScanFallback: false)
                 return
@@ -1076,11 +1139,13 @@ extension BLEController: CBCentralManagerDelegate {
         resetProtocol()
         activePeripheral?.delegate = nil
         activePeripheral = nil
+        restoredPeripheral = nil
         // Peripheral objects from before a Bluetooth reset can be stale. Keep the
         // selected identifier, then retrieve a fresh object after poweredOn.
         knownPeripherals.removeAll()
         devices.removeAll()
         retiringPeripherals.removeAll()
+        isReleasingConnection = false
         retirementDeadlines.values.forEach { $0.cancel() }
         retirementDeadlines.removeAll()
         pendingServices.removeAll()
@@ -1109,6 +1174,7 @@ extension BLEController: CBCentralManagerDelegate {
             }
             knownPeripherals[peripheral.identifier] = peripheral
             activePeripheral = peripheral
+            restoredPeripheral = peripheral
             peripheral.delegate = self
             setState("正在恢复上次选定的设备", phase: .connecting)
         }
@@ -1155,12 +1221,14 @@ extension BLEController: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         if finishRetirement(peripheral) { return }
         guard isCurrent(peripheral), connectionPhase == .connecting else { return }
+        if let error = error { record("连接回调失败，系统错误码 \((error as NSError).code)") }
         failCurrent(peripheral, message: "蓝牙连接失败")
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         if finishRetirement(peripheral) { return }
         guard isCurrent(peripheral) else { return }
+        if let error = error { record("连接断开，系统错误码 \((error as NSError).code)") }
         failCurrent(peripheral, message: "蓝牙连接已断开")
     }
 }
@@ -1202,6 +1270,9 @@ extension BLEController: CBPeripheralDelegate {
         if error == nil, characteristic.isNotifying {
             record("系统已确认车辆通知订阅")
         } else {
+            if let error = error {
+                record("通知订阅回调报告系统错误码 \((error as NSError).code)")
+            }
             record("系统未确认通知订阅；此模块以实际鉴权与指令应答判断业务连接")
         }
     }
@@ -1210,6 +1281,9 @@ extension BLEController: CBPeripheralDelegate {
         guard isCurrent(peripheral), businessCharacteristic === characteristic,
               var exchange = pendingExchange, !exchange.writeAcknowledged else { return }
         guard error == nil else {
+            if let error = error {
+                record("\(exchange.kind.diagnosticStage)：写入失败，系统错误码 \((error as NSError).code)")
+            }
             if case .command = exchange.kind {
                 commandResult = "蓝牙写入失败，操作结果未确认；请检查车辆后再操作"
                 commandBusy = false
@@ -1219,12 +1293,14 @@ extension BLEController: CBPeripheralDelegate {
         }
         exchange.writeAcknowledged = true
         pendingExchange = exchange
+        record("\(exchange.kind.diagnosticStage)：收到写入确认，匹配回包\(exchange.response != nil ? "已到达" : "仍待到达")")
         finishExchangeIfComplete(peripheral)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard isCurrent(peripheral), businessCharacteristic === characteristic else { return }
         guard error == nil, let value = characteristic.value else {
+            if let error = error { record("车辆通知读取失败，系统错误码 \((error as NSError).code)") }
             failCurrent(peripheral, message: "读取车辆通知失败")
             return
         }

@@ -85,6 +85,18 @@ struct ForegroundAutoConnectPolicy {
         stage = .waiting
     }
 
+    /// Take ownership of the system's unfinished restored connection, without
+    /// issuing another connect or handshake. Only this visit gains one fallback.
+    mutating func adoptRestoredConnection(
+        enabled: Bool, hasBinding: Bool, isActive: Bool, isAuthenticated: Bool,
+        isCurrentRestoredPeripheral: Bool
+    ) -> Bool {
+        guard stage == .waiting, !isInBackground, enabled, hasBinding, isActive,
+              !isAuthenticated, isCurrentRestoredPeripheral else { return false }
+        stage = .connectingRemembered
+        return true
+    }
+
     @discardableResult
     mutating func rememberedConnectionFailed(for token: UUID) -> Bool {
         guard token == attemptToken, !isInBackground, stage == .connectingRemembered else { return false }

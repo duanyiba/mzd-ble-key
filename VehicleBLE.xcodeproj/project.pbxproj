@@ -14,7 +14,11 @@
 		A10000000000000000000008 /* TBoxCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* TBoxCodec.swift */; };
 		A10000000000000000000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* Assets.xcassets */; };
 		A1000000000000000000000A /* ForegroundAutoConnectPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* ForegroundAutoConnectPolicy.swift */; };
+		A1000000000000000000000B /* VehicleWidgetRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* VehicleWidgetRoute.swift */; };
 		B10000000000000000000001 /* BindingImportUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* BindingImportUITests.swift */; };
+		C10000000000000000000001 /* VehicleBLEWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000001 /* VehicleBLEWidget.swift */; };
+		C10000000000000000000002 /* VehicleWidgetRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* VehicleWidgetRoute.swift */; };
+		C10000000000000000000003 /* VehicleBLEWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C20000000000000000000003 /* VehicleBLEWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,7 +29,26 @@
 			remoteGlobalIDString = A50000000000000000000001;
 			remoteInfo = VehicleBLE;
 		};
+		C70000000000000000000001 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A60000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C50000000000000000000001;
+			remoteInfo = VehicleBLEWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A30000000000000000000004 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (C10000000000000000000003 /* VehicleBLEWidget.appex in Embed App Extensions */,);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A20000000000000000000001 /* VehicleBLEApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleBLEApp.swift; sourceTree = "<group>"; };
@@ -38,11 +61,21 @@
 		A20000000000000000000008 /* TBoxCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TBoxCodec.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000000000000000000000A /* ForegroundAutoConnectPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundAutoConnectPolicy.swift; sourceTree = "<group>"; };
+		A2000000000000000000000B /* VehicleWidgetRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleWidgetRoute.swift; sourceTree = "<group>"; };
 		B20000000000000000000001 /* BindingImportUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BindingImportUITests.swift; sourceTree = "<group>"; };
 		B20000000000000000000002 /* VehicleBLEUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VehicleBLEUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C20000000000000000000001 /* VehicleBLEWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleBLEWidget.swift; sourceTree = "<group>"; };
+		C20000000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C20000000000000000000003 /* VehicleBLEWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VehicleBLEWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		C30000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B30000000000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -63,6 +96,7 @@
 			children = (
 				A40000000000000000000002 /* VehicleBLE */,
 				B40000000000000000000001 /* VehicleBLEUITests */,
+				C40000000000000000000001 /* VehicleBLEWidget */,
 				A40000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -77,6 +111,7 @@
 				A20000000000000000000007 /* BindingStore.swift */,
 				A20000000000000000000008 /* TBoxCodec.swift */,
 				A2000000000000000000000A /* ForegroundAutoConnectPolicy.swift */,
+				A2000000000000000000000B /* VehicleWidgetRoute.swift */,
 				A20000000000000000000009 /* Assets.xcassets */,
 				A20000000000000000000005 /* Info.plist */,
 			);
@@ -85,7 +120,7 @@
 		};
 		A40000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
-			children = (A20000000000000000000006 /* VehicleBLE.app */, B20000000000000000000002 /* VehicleBLEUITests.xctest */,);
+			children = (A20000000000000000000006 /* VehicleBLE.app */, B20000000000000000000002 /* VehicleBLEUITests.xctest */, C20000000000000000000003 /* VehicleBLEWidget.appex */,);
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -95,9 +130,33 @@
 			path = VehicleBLEUITests;
 			sourceTree = "<group>";
 		};
+		C40000000000000000000001 /* VehicleBLEWidget */ = {
+			isa = PBXGroup;
+			children = (
+				C20000000000000000000001 /* VehicleBLEWidget.swift */,
+				C20000000000000000000002 /* Info.plist */,
+			);
+			path = VehicleBLEWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		C50000000000000000000001 /* VehicleBLEWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C90000000000000000000001 /* Build configuration list for PBXNativeTarget "VehicleBLEWidget" */;
+			buildPhases = (
+				C30000000000000000000002 /* Sources */,
+				C30000000000000000000001 /* Frameworks */,
+				C30000000000000000000003 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = VehicleBLEWidget;
+			productName = VehicleBLEWidget;
+			productReference = C20000000000000000000003 /* VehicleBLEWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		B50000000000000000000001 /* VehicleBLEUITests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B90000000000000000000001 /* Build configuration list for PBXNativeTarget "VehicleBLEUITests" */;
@@ -120,9 +179,10 @@
 				A30000000000000000000002 /* Sources */,
 				A30000000000000000000001 /* Frameworks */,
 				A30000000000000000000003 /* Resources */,
+				A30000000000000000000004 /* Embed App Extensions */,
 			);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (C70000000000000000000002 /* PBXTargetDependency */,);
 			name = VehicleBLE;
 			productName = VehicleBLE;
 			productReference = A20000000000000000000006 /* VehicleBLE.app */;
@@ -140,6 +200,7 @@
 				TargetAttributes = {
 					A50000000000000000000001 = {CreatedOnToolsVersion = 16.0; };
 					B50000000000000000000001 = {CreatedOnToolsVersion = 26.0; TestTargetID = A50000000000000000000001; };
+					C50000000000000000000001 = {CreatedOnToolsVersion = 26.0; };
 				};
 			};
 			buildConfigurationList = A90000000000000000000001 /* Build configuration list for PBXProject "VehicleBLE" */;
@@ -151,11 +212,17 @@
 			productRefGroup = A40000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A50000000000000000000001 /* VehicleBLE */, B50000000000000000000001 /* VehicleBLEUITests */,);
+			targets = (A50000000000000000000001 /* VehicleBLE */, B50000000000000000000001 /* VehicleBLEUITests */, C50000000000000000000001 /* VehicleBLEWidget */,);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		C30000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B30000000000000000000003 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -171,6 +238,15 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		C30000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000000000000000000001 /* VehicleBLEWidget.swift in Sources */,
+				C10000000000000000000002 /* VehicleWidgetRoute.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B30000000000000000000002 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -188,12 +264,18 @@
 				A10000000000000000000007 /* BindingStore.swift in Sources */,
 				A10000000000000000000008 /* TBoxCodec.swift in Sources */,
 				A1000000000000000000000A /* ForegroundAutoConnectPolicy.swift in Sources */,
+				A1000000000000000000000B /* VehicleWidgetRoute.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		C70000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C50000000000000000000001 /* VehicleBLEWidget */;
+			targetProxy = C70000000000000000000001 /* PBXContainerItemProxy */;
+		};
 		B70000000000000000000002 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = A50000000000000000000001 /* VehicleBLE */;
@@ -202,15 +284,57 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		C80000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VehicleBLEWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);
+				MARKETING_VERSION = 0.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VEHICLEBLE_BUNDLE_ID).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C80000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VehicleBLEWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);
+				MARKETING_VERSION = 0.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VEHICLEBLE_BUNDLE_ID).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		B80000000000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 0.2.5;
-				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble.uitests;
+				MARKETING_VERSION = 0.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VEHICLEBLE_BUNDLE_ID).uitests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
@@ -223,11 +347,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 0.2.5;
-				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble.uitests;
+				MARKETING_VERSION = 0.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VEHICLEBLE_BUNDLE_ID).uitests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
@@ -251,6 +375,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				VEHICLEBLE_BUNDLE_ID = com.local.vehicleble;
 			};
 			name = Debug;
 		};
@@ -267,6 +392,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				VALIDATE_PRODUCT = YES;
+				VEHICLEBLE_BUNDLE_ID = com.local.vehicleble;
 			};
 			name = Release;
 		};
@@ -275,12 +401,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VehicleBLE/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-				MARKETING_VERSION = 0.2.5;
-				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble;
+				MARKETING_VERSION = 0.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VEHICLEBLE_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -294,12 +420,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VehicleBLE/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-				MARKETING_VERSION = 0.2.5;
-				PRODUCT_BUNDLE_IDENTIFIER = com.local.vehicleble;
+				MARKETING_VERSION = 0.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VEHICLEBLE_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -311,6 +437,12 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		C90000000000000000000001 /* Build configuration list for PBXNativeTarget "VehicleBLEWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (C80000000000000000000001 /* Debug */, C80000000000000000000002 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		B90000000000000000000001 /* Build configuration list for PBXNativeTarget "VehicleBLEUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (B80000000000000000000001 /* Debug */, B80000000000000000000002 /* Release */,);

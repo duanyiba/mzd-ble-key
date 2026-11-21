@@ -1,62 +1,123 @@
 import Foundation
 
-/// One bounded discovery request per real foreground visit. This value type has
-/// no Bluetooth, UIKit, timers or vehicle-command side effects.
+/// Stores only peripheral/vehicle identifiers. Credentials remain in Keychain.
+/// A legacy selected peripheral is a previously matched candidate, not proof of
+/// authentication; every returned candidate must complete a fresh handshake.
+struct RememberedVehicleStore {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+    }
+
+    func candidate(for vehicleNumber: UInt64) -> UUID? {
+        let vehicle = String(vehicleNumber)
+        for (peripheralKey, vehicleKey) in [
+            ("VehicleBLE.authenticatedPeripheral", "VehicleBLE.authenticatedVehicle"),
+            ("VehicleBLE.selectedPeripheral", "VehicleBLE.selectedVehicle")
+        ] {
+            guard defaults.string(forKey: vehicleKey) == vehicle,
+                  let text = defaults.string(forKey: peripheralKey),
+                  let id = UUID(uuidString: text) else { continue }
+            return id
+        }
+        return nil
+    }
+
+    func rememberAuthenticated(peripheralID: UUID, vehicleNumber: UInt64) {
+        defaults.set(peripheralID.uuidString, forKey: "VehicleBLE.authenticatedPeripheral")
+        defaults.set(String(vehicleNumber), forKey: "VehicleBLE.authenticatedVehicle")
+    }
+
+    func clear() {
+        for key in ["VehicleBLE.authenticatedPeripheral", "VehicleBLE.authenticatedVehicle",
+                    "VehicleBLE.selectedPeripheral", "VehicleBLE.selectedVehicle"] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}
+
+/// At most one remembered connection and one fallback scan per foreground visit.
+/// Tokens prevent a late failure from reviving a canceled or completed attempt.
+/// This type has no Bluetooth, UIKit, timers or vehicle-command side effects.
 struct ForegroundAutoConnectPolicy {
     enum Decision: Equatable {
         case none
+        case connectRemembered
         case startScan
     }
 
-    private(set) var isPending: Bool
+    private enum Stage: Equatable {
+        case waiting, connectingRemembered, waitingForFallback, scanning, finished
+    }
+
+    private var stage: Stage
     private var isInBackground: Bool
+    private(set) var attemptToken = UUID()
+    var isPending: Bool { stage == .waiting || stage == .waitingForFallback }
 
     init(initiallyInBackground: Bool = false) {
         isInBackground = initiallyInBackground
-        isPending = !initiallyInBackground
+        stage = initiallyInBackground ? .finished : .waiting
     }
 
     mutating func enteredBackground() {
         isInBackground = true
-        isPending = false
+        cancelCurrentVisit()
     }
 
     mutating func enteredForeground() {
-        // An interruption such as a permission prompt or Control Center does not
-        // enter the background and must not undo a deliberate cancellation.
+        // Permission prompts and Control Center do not create a new visit.
         guard isInBackground else { return }
         isInBackground = false
-        isPending = true
+        requestCurrentVisit()
     }
 
     mutating func cancelCurrentVisit() {
-        isPending = false
+        attemptToken = UUID()
+        stage = .finished
     }
 
-    /// Used only when the user explicitly enables the setting again.
+    /// Only a true foreground transition or an explicit user request starts over.
     mutating func requestCurrentVisit() {
         guard !isInBackground else { return }
-        isPending = true
+        attemptToken = UUID()
+        stage = .waiting
+    }
+
+    @discardableResult
+    mutating func rememberedConnectionFailed(for token: UUID) -> Bool {
+        guard token == attemptToken, !isInBackground, stage == .connectingRemembered else { return false }
+        stage = .waitingForFallback
+        return true
+    }
+
+    mutating func connectionSucceeded(for token: UUID) {
+        guard token == attemptToken else { return }
+        stage = .finished
     }
 
     mutating func evaluate(
         enabled: Bool, hasBinding: Bool, isActive: Bool, bluetoothReady: Bool,
-        hasConnectionOrScan: Bool, isRetiring: Bool
+        hasConnectionOrScan: Bool, isRetiring: Bool,
+        hasRememberedPeripheral: Bool = false
     ) -> Decision {
-        guard isPending else { return .none }
         guard enabled else {
-            isPending = false
+            if stage != .finished { cancelCurrentVisit() }
             return .none
         }
-        guard !isInBackground, isActive else { return .none }
+        guard isPending, !isInBackground, isActive else { return .none }
         guard hasBinding, !hasConnectionOrScan else {
-            isPending = false
+            stage = .finished
             return .none
         }
-        // Wait for initial Bluetooth permission/state and previous cancellation
-        // callbacks without spending this visit's single discovery request.
+        // Cancellation of the old connection must finish before fallback scans.
         guard bluetoothReady, !isRetiring else { return .none }
-        isPending = false
+        if stage == .waiting, hasRememberedPeripheral {
+            stage = .connectingRemembered
+            return .connectRemembered
+        }
+        stage = .scanning
         return .startScan
     }
 }

@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'VehicleBLE/**'
+      - 'VehicleBLEWidget/**'
       - 'VehicleBLEUITests/**'
       - 'VehicleBLE.xcodeproj/**'
       - 'Tests/**'

@@ -23,7 +23,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -56,9 +56,9 @@ jobs:
       - name: Compile for iOS Simulator
         run: bash scripts/check-build.sh
 
-      - name: Test synthetic binding paste import on iPhone Air
+      - name: Test binding import and widget links on iPhone Air
         id: binding_ui_tests
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: bash scripts/check-import-ui.sh
 
       - name: Capture iPhone Air first screen

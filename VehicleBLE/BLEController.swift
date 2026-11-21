@@ -66,6 +66,7 @@ final class BLEController: NSObject, ObservableObject {
     }
 
     private let defaults = UserDefaults.standard
+    private let rememberedVehicleStore = RememberedVehicleStore(defaults: .standard)
     private var central: CBCentralManager!
     // Retain peripherals, including ones awaiting cancellation. A new attempt for
     // the same object is not started until its previous cancellation completes.
@@ -91,9 +92,10 @@ final class BLEController: NSObject, ObservableObject {
     private var foregroundAutoConnectPolicy = ForegroundAutoConnectPolicy()
     private enum ScanPurpose: Equatable { case manual, foregroundAutomatic }
     private var scanPurpose: ScanPurpose?
-    // Remains set across any retries until authentication succeeds or the user
-    // takes over. Turning off auto-connect can cancel an unfinished auto attempt.
+    // Owns an initial foreground attempt until authentication succeeds. Its
+    // one fallback is separate from the post-authentication reconnect budget.
     private var foregroundAutoConnectionID: UUID?
+    private var foregroundAutoAttemptToken: UUID?
     private let reconnectDelays: [TimeInterval] = [2, 4, 8, 16, 30]
     private let dateFormatter = ISO8601DateFormatter()
     private let serviceUUID = CBUUID(string: "02F0")
@@ -134,6 +136,7 @@ final class BLEController: NSObject, ObservableObject {
         do {
             let credentials = try BindingStore.shared.load()
             bindingLoaded = credentials != nil
+            if credentials == nil { rememberedVehicleStore.clear() }
             if let credentials = credentials,
                defaults.string(forKey: Keys.selectedVehicle) == String(credentials.deviceNumber),
                let id = selectedID {
@@ -210,6 +213,7 @@ final class BLEController: NSObject, ObservableObject {
         cancelRetry()
         deferredManualConnection = nil
         foregroundAutoConnectionID = nil
+        foregroundAutoAttemptToken = nil
         setSessionWanted(false)
         devices.removeAll()
         // Keep only an explicitly selected device across scan sessions.
@@ -277,6 +281,7 @@ final class BLEController: NSObject, ObservableObject {
         }
         deferredManualConnection = nil
         foregroundAutoConnectionID = automatically ? id : nil
+        foregroundAutoAttemptToken = automatically ? foregroundAutoConnectPolicy.attemptToken : nil
         selectedID = id
         defaults.set(id.uuidString, forKey: Keys.selected)
         defaults.set(String(credentials.deviceNumber), forKey: Keys.selectedVehicle)
@@ -294,6 +299,7 @@ final class BLEController: NSObject, ObservableObject {
         precondition(Thread.isMainThread)
         foregroundAutoConnectPolicy.cancelCurrentVisit()
         foregroundAutoConnectionID = nil
+        foregroundAutoAttemptToken = nil
         stopScanInternally()
         cancelRetry()
         deferredManualConnection = nil
@@ -327,6 +333,7 @@ final class BLEController: NSObject, ObservableObject {
     }
 
     private func forgetSelectedVehicle() {
+        rememberedVehicleStore.clear()
         selectedID = nil
         defaults.removeObject(forKey: Keys.selected)
         defaults.removeObject(forKey: Keys.selectedVehicle)
@@ -421,15 +428,43 @@ final class BLEController: NSObject, ObservableObject {
         if scanPurpose == .foregroundAutomatic, let id = devices.first?.id {
             connectAutomaticallyIfEligible(to: id)
         }
+        let rememberedID = BindingStore.shared.credentials.flatMap {
+            rememberedVehicleStore.candidate(for: $0.deviceNumber)
+        }
         let decision = foregroundAutoConnectPolicy.evaluate(
             enabled: autoConnectOnOpen,
             hasBinding: bindingLoaded && BindingStore.shared.credentials != nil,
             isActive: UIApplication.shared.applicationState == .active,
             bluetoothReady: central.state == .poweredOn,
             hasConnectionOrScan: activePeripheral != nil || isScanning || retryWork != nil || deferredManualConnection != nil,
-            isRetiring: !retiringPeripherals.isEmpty
+            isRetiring: !retiringPeripherals.isEmpty,
+            hasRememberedPeripheral: rememberedID != nil
         )
-        if decision == .startScan { beginScan(purpose: .foregroundAutomatic) }
+        switch decision {
+        case .none: break
+        case .connectRemembered:
+            guard let id = rememberedID else { return }
+            connectRememberedVehicle(to: id)
+        case .startScan:
+            beginScan(purpose: .foregroundAutomatic)
+        }
+    }
+
+    private func connectRememberedVehicle(to id: UUID) {
+        let token = foregroundAutoConnectPolicy.attemptToken
+        // Retrieve afresh, rather than reusing a CBPeripheral retained before a
+        // Bluetooth reset. The store already checked the current binding's ID.
+        guard let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first else {
+            record("系统暂未保存上次车辆连接，改为限时查找")
+            if foregroundAutoConnectPolicy.rememberedConnectionFailed(for: token) {
+                evaluateForegroundAutoConnect()
+            }
+            return
+        }
+        knownPeripherals[id] = peripheral
+        matchedPeripheralIDs.insert(id)
+        record("正在直连已记住的车辆，连接后重新鉴权")
+        connectMatchedDevice(to: id, automatically: true)
     }
 
     private func connectAutomaticallyIfEligible(to id: UUID) {
@@ -437,8 +472,8 @@ final class BLEController: NSObject, ObservableObject {
               !isAppInBackground, UIApplication.shared.applicationState == .active,
               central.state == .poweredOn, activePeripheral == nil,
               retiringPeripherals.isEmpty else { return }
-        // The only automatic selection path starts with a fresh manufacturer
-        // identity match. Discovery/authentication follow; vehicle actions never do.
+        // The scan/fallback selection path requires a fresh manufacturer match.
+        // Discovery/authentication follow; vehicle actions never do.
         connectMatchedDevice(to: id, automatically: true)
     }
 
@@ -447,12 +482,30 @@ final class BLEController: NSObject, ObservableObject {
         if scanPurpose == .foregroundAutomatic { stopScanInternally() }
         guard let id = foregroundAutoConnectionID, !isAuthenticated else { return }
         foregroundAutoConnectionID = nil
+        foregroundAutoAttemptToken = nil
         guard activePeripheral == nil || activePeripheral?.identifier == id else { return }
         cancelRetry()
         deferredManualConnection = nil
         setSessionWanted(false)
         if let peripheral = activePeripheral { releaseActive(peripheral, cancel: true) }
         setState("已停止本次打开的自动连接", phase: .disconnected)
+    }
+
+    @discardableResult
+    private func finishForegroundConnectionAttempt(allowScanFallback: Bool) -> Bool {
+        guard foregroundAutoConnectionID != nil, let token = foregroundAutoAttemptToken else { return false }
+        let willScan = allowScanFallback && foregroundAutoConnectPolicy.rememberedConnectionFailed(for: token)
+        if !willScan, token == foregroundAutoConnectPolicy.attemptToken {
+            foregroundAutoConnectPolicy.cancelCurrentVisit()
+        }
+        foregroundAutoConnectionID = nil
+        foregroundAutoAttemptToken = nil
+        deferredManualConnection = nil
+        cancelRetry()
+        // An initial direct/fallback connection is one bounded foreground job.
+        // Only a successfully authenticated session enters the old retry policy.
+        setSessionWanted(false)
+        return willScan
     }
 
     private func record(_ message: String) {
@@ -630,7 +683,7 @@ final class BLEController: NSObject, ObservableObject {
             guard let self = self, let peripheral = peripheral,
                   self.retiringPeripherals[id] === peripheral else { return }
             // A missing cancellation callback must not produce overlapping attempts.
-            if self.selectedID == id, self.sessionWanted {
+            if self.selectedID == id, self.sessionWanted || self.foregroundAutoConnectPolicy.isPending {
                 self.retriesSuspended = true
                 self.deferredManualConnection = nil
                 self.setState("上一次连接尚未释放，请关闭再开启系统蓝牙后重试", phase: .disconnected)
@@ -655,16 +708,21 @@ final class BLEController: NSObject, ObservableObject {
         return true
     }
 
-    private func failCurrent(_ peripheral: CBPeripheral, message: String) {
+    private func failCurrent(_ peripheral: CBPeripheral, message: String, allowScanFallback: Bool = true) {
         guard isCurrent(peripheral) else { return }
-        setState(message, phase: .disconnected)
+        let willScan = foregroundAutoConnectionID == peripheral.identifier
+            ? finishForegroundConnectionAttempt(allowScanFallback: allowScanFallback) : false
+        setState(willScan ? "\(message)，连接释放后查找绑定车辆" : message, phase: .disconnected)
         releaseActive(peripheral, cancel: true)
-        if retiringPeripherals[peripheral.identifier] == nil { scheduleReconnect() }
+        if retiringPeripherals[peripheral.identifier] == nil {
+            evaluateForegroundAutoConnect()
+            scheduleReconnect()
+        }
     }
 
     private func scheduleReconnect() {
         guard autoReconnect, sessionWanted, !retriesSuspended, !isScanning,
-              !foregroundAutoConnectPolicy.isPending,
+              !foregroundAutoConnectPolicy.isPending, foregroundAutoConnectionID == nil,
               bindingLoaded,
               central.state == .poweredOn, activePeripheral == nil,
               let id = selectedID, retiringPeripherals[id] == nil, retryWork == nil else { return }
@@ -712,7 +770,7 @@ final class BLEController: NSObject, ObservableObject {
               !characteristic.properties.intersection([.notify, .indicate]).isEmpty,
               peripheral.maximumWriteValueLength(for: .withResponse) >= 20 else {
             retriesSuspended = true
-            failCurrent(peripheral, message: "车辆服务不符合已验证协议，请核对绑定资料")
+            failCurrent(peripheral, message: "车辆服务不符合已验证协议，请核对绑定资料", allowScanFallback: false)
             return
         }
         businessCharacteristic = characteristic
@@ -730,7 +788,15 @@ final class BLEController: NSObject, ObservableObject {
         cancelConnectionDeadline()
         retriesSuspended = false
         isAuthenticated = true
+        if let credentials = BindingStore.shared.credentials {
+            rememberedVehicleStore.rememberAuthenticated(peripheralID: peripheral.identifier,
+                                                         vehicleNumber: credentials.deviceNumber)
+        }
+        if let token = foregroundAutoAttemptToken {
+            foregroundAutoConnectPolicy.connectionSucceeded(for: token)
+        }
         foregroundAutoConnectionID = nil
+        foregroundAutoAttemptToken = nil
         setState("车辆鉴权通过，等待车辆状态", phase: .ready)
         refreshControlAvailability()
         refreshEngineStartGate()
@@ -770,7 +836,7 @@ final class BLEController: NSObject, ObservableObject {
     private func beginAuthentication(_ peripheral: CBPeripheral) {
         guard connectionPhase == .subscribing, pendingExchange == nil else { return }
         guard isCurrent(peripheral), BindingStore.shared.credentials != nil else {
-            failCurrent(peripheral, message: "绑定资料不可用")
+            failCurrent(peripheral, message: "绑定资料不可用", allowScanFallback: false)
             return
         }
         cancelConnectionDeadline()
@@ -875,7 +941,7 @@ final class BLEController: NSObject, ObservableObject {
         switch exchange.kind {
         case .challenge:
             guard let credentials = BindingStore.shared.credentials else {
-                failCurrent(peripheral, message: "绑定资料不可用")
+                failCurrent(peripheral, message: "绑定资料不可用", allowScanFallback: false)
                 return
             }
             do {
@@ -887,12 +953,12 @@ final class BLEController: NSObject, ObservableObject {
                              body: auth, peripheral: peripheral)
             } catch {
                 retriesSuspended = true
-                failCurrent(peripheral, message: "无法生成车辆鉴权数据")
+                failCurrent(peripheral, message: "无法生成车辆鉴权数据", allowScanFallback: false)
             }
         case .authentication:
             guard response[4] == 0 else {
                 retriesSuspended = true
-                failCurrent(peripheral, message: "车辆拒绝鉴权，请核对当前绑定资料")
+                failCurrent(peripheral, message: "车辆拒绝鉴权，请核对当前绑定资料", allowScanFallback: false)
                 return
             }
             authenticationFinished(peripheral)
@@ -1000,6 +1066,7 @@ extension BLEController: CBCentralManagerDelegate {
         }
         // Initial unknown/off/authorization states must not consume the pending
         // cold-launch intent; it can run once Bluetooth is ready and UI is active.
+        finishForegroundConnectionAttempt(allowScanFallback: true)
         stopScanInternally()
         cancelRetry()
         cancelConnectionDeadline()

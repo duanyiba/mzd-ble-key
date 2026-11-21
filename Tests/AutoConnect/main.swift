@@ -20,6 +20,7 @@ struct Environment {
     var bluetoothReady = true
     var hasConnectionOrScan = false
     var isRetiring = false
+    var hasRememberedPeripheral = false
 }
 
 struct Visit {
@@ -38,7 +39,8 @@ struct Visit {
             isActive: environment.isActive,
             bluetoothReady: environment.bluetoothReady,
             hasConnectionOrScan: environment.hasConnectionOrScan,
-            isRetiring: environment.isRetiring
+            isRetiring: environment.isRetiring,
+            hasRememberedPeripheral: environment.hasRememberedPeripheral
         )
         try expect(actual == expected, label)
     }
@@ -61,6 +63,16 @@ func run(_ label: String, _ body: () throws -> Void) throws {
     } catch let AutoConnectTestFailure.failed(message) {
         throw AutoConnectTestFailure.failed("\(label): \(message)")
     }
+}
+
+func withIsolatedDefaults(_ body: (UserDefaults) throws -> Void) throws {
+    let suiteName = "VehicleBLE.AutoConnectTests." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: suiteName) else {
+        throw AutoConnectTestFailure.failed("could not create isolated preferences suite")
+    }
+    // Never touch UserDefaults.standard or another application's preference domain.
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    try body(defaults)
 }
 
 do {
@@ -242,7 +254,245 @@ do {
         try visit.check(.none, "replacement binding waits for manual request or next visit")
     }
 
-    print("PASS: \(scenarios) automatic-connect lifecycle scenarios, \(checks) assertions.")
+    try run("remembered connection succeeds without scanning") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        try visit.check(.connectRemembered, "prefer the available cached peripheral")
+        let token = visit.policy.attemptToken
+        visit.environment.hasConnectionOrScan = true
+        try visit.check(.none, "pending direct connection cannot start a scan")
+        visit.policy.connectionSucceeded(for: token)
+        visit.environment.hasConnectionOrScan = false
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "late failure after success cannot grant fallback")
+        try visit.check(.none, "successful remembered connection never consumes a fallback scan")
+    }
+
+    try run("cached UUID not retrievable from Bluetooth") {
+        var visit = Visit()
+        // The controller first selects the remembered UUID, then reports a failed
+        // lookup if Core Bluetooth cannot retrieve a corresponding peripheral.
+        visit.environment.hasRememberedPeripheral = true
+        try visit.check(.connectRemembered, "choose the stored UUID before retrieving its peripheral")
+        let token = visit.policy.attemptToken
+        try expect(visit.policy.rememberedConnectionFailed(for: token), "empty retrieval result grants one fallback")
+        try visit.check(.startScan, "unavailable cached object immediately falls back to one scan")
+        try visit.check(.none, "duplicate callback cannot restart that scan")
+    }
+
+    try run("remembered timeout waits for cancellation then scans once") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        try visit.check(.connectRemembered, "initial direct connection")
+        let token = visit.policy.attemptToken
+        try expect(visit.policy.rememberedConnectionFailed(for: token), "first direct failure permits fallback")
+        visit.environment.isRetiring = true
+        try visit.check(.none, "old peripheral must finish cancelling before fallback")
+        try expect(visit.policy.isPending, "fallback remains pending during cancellation")
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "duplicate failure cannot create another fallback")
+        visit.environment.isRetiring = false
+        try visit.check(.startScan, "fallback scans instead of retrying the same remembered UUID")
+        for index in 1...4 {
+            try expect(!visit.policy.rememberedConnectionFailed(for: token), "late direct failure \(index) stays consumed")
+            try visit.check(.none, "fallback scan timeout callback \(index) cannot loop")
+        }
+    }
+
+    for cancellation in ["manual cancel", "setting off", "background", "binding replacement"] {
+        try run("late direct failure after \(cancellation)") {
+            var visit = Visit()
+            visit.environment.hasRememberedPeripheral = true
+            try visit.check(.connectRemembered, "begin the old direct attempt")
+            let oldToken = visit.policy.attemptToken
+            if cancellation == "background" {
+                visit.enterBackground()
+            } else {
+                visit.policy.cancelCurrentVisit()
+                if cancellation == "setting off" { visit.environment.enabled = false }
+                if cancellation == "binding replacement" { visit.environment.hasBinding = false }
+            }
+            try expect(!visit.policy.rememberedConnectionFailed(for: oldToken), "late failure cannot revive fallback")
+            visit.policy.connectionSucceeded(for: oldToken)
+            try visit.check(.none, "late completion cannot revive the cancelled visit")
+        }
+    }
+
+    for cancellation in ["manual cancel", "setting off", "background", "binding replacement"] {
+        try run("cancel pending fallback during \(cancellation)") {
+            var visit = Visit()
+            visit.environment.hasRememberedPeripheral = true
+            try visit.check(.connectRemembered, "begin direct attempt")
+            let oldToken = visit.policy.attemptToken
+            try expect(visit.policy.rememberedConnectionFailed(for: oldToken), "queue the single fallback")
+            visit.environment.isRetiring = true
+            try visit.check(.none, "wait for old peripheral cancellation")
+            if cancellation == "background" {
+                visit.enterBackground()
+            } else {
+                visit.policy.cancelCurrentVisit()
+                if cancellation == "setting off" { visit.environment.enabled = false }
+                if cancellation == "binding replacement" { visit.environment.hasBinding = false }
+            }
+            visit.environment.isRetiring = false
+            try visit.check(.none, "late retirement callback must not restart scanning")
+            try expect(!visit.policy.rememberedConnectionFailed(for: oldToken), "duplicate failure remains obsolete")
+        }
+    }
+
+    try run("old callbacks cannot consume a newer explicit request") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        try visit.check(.connectRemembered, "old direct attempt")
+        let oldToken = visit.policy.attemptToken
+        visit.policy.cancelCurrentVisit()
+        visit.policy.requestCurrentVisit()
+        try visit.check(.connectRemembered, "new explicit request owns a new attempt")
+        let newToken = visit.policy.attemptToken
+        try expect(oldToken != newToken, "new request replaces attempt identity")
+        visit.policy.connectionSucceeded(for: oldToken)
+        try expect(!visit.policy.rememberedConnectionFailed(for: oldToken), "old failure cannot affect the new attempt")
+        try expect(visit.policy.rememberedConnectionFailed(for: newToken), "current attempt retains its own fallback")
+        try visit.check(.startScan, "only the current failure grants fallback")
+    }
+
+    try run("new foreground ignores previous visit callbacks") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        try visit.check(.connectRemembered, "previous visit direct attempt")
+        let oldToken = visit.policy.attemptToken
+        visit.enterBackground()
+        visit.beginForegroundTransition()
+        visit.environment.isActive = true
+        try visit.check(.connectRemembered, "new real visit can try the remembered vehicle again")
+        let newToken = visit.policy.attemptToken
+        try expect(oldToken != newToken, "real foreground visit replaces attempt identity")
+        try expect(!visit.policy.rememberedConnectionFailed(for: oldToken), "previous visit failure is ignored")
+        visit.policy.connectionSucceeded(for: newToken)
+        try visit.check(.none, "new visit success does not scan")
+    }
+
+    try run("existing connection wins over remembered vehicle") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        visit.environment.hasConnectionOrScan = true
+        try visit.check(.none, "do not duplicate a live connection")
+        let token = visit.policy.attemptToken
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "no direct attempt means no fallback privilege")
+        visit.environment.hasConnectionOrScan = false
+        try visit.check(.none, "completion of existing work cannot silently create a new attempt")
+    }
+
+    try run("other connection work consumes a pending fallback") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        try visit.check(.connectRemembered, "initial direct attempt")
+        let token = visit.policy.attemptToken
+        try expect(visit.policy.rememberedConnectionFailed(for: token), "direct failure queues fallback")
+        visit.environment.hasConnectionOrScan = true
+        try visit.check(.none, "a new active connection or scan takes precedence over fallback")
+        visit.environment.hasConnectionOrScan = false
+        try visit.check(.none, "later didBecomeActive cannot revive consumed fallback")
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "old failure cannot recreate consumed fallback")
+    }
+
+    try run("connection surviving background prevents a fresh scan") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        try visit.check(.connectRemembered, "initial direct attempt")
+        let oldToken = visit.policy.attemptToken
+        visit.enterBackground()
+        visit.beginForegroundTransition()
+        visit.environment.hasConnectionOrScan = true
+        // The old connection may finish authentication after the visit token has
+        // changed. A live connection must still suppress new automatic discovery.
+        visit.policy.connectionSucceeded(for: oldToken)
+        visit.environment.isActive = true
+        try visit.check(.none, "active existing connection consumes the new visit opportunity")
+        try visit.check(.none, "duplicate active callback does not scan")
+        visit.environment.hasConnectionOrScan = false
+        try visit.check(.none, "later disconnection does not revive this visit's opportunity")
+    }
+
+    let vehicle: UInt64 = 9_007_199_254_740_993
+    let otherVehicle = vehicle + 1
+    let authenticatedID = UUID(uuidString: "00112233-4455-6677-8899-AABBCCDDEEFF")!
+    let legacyID = UUID(uuidString: "10213243-5465-7687-98A9-BACBDCEDFE0F")!
+
+    try run("authenticated UUID persists across store instances and wins over legacy") {
+        try withIsolatedDefaults { defaults in
+            defaults.set(legacyID.uuidString, forKey: "VehicleBLE.selectedPeripheral")
+            defaults.set(String(vehicle), forKey: "VehicleBLE.selectedVehicle")
+            RememberedVehicleStore(defaults: defaults).rememberAuthenticated(peripheralID: authenticatedID, vehicleNumber: vehicle)
+            let reloaded = RememberedVehicleStore(defaults: defaults)
+            try expect(reloaded.candidate(for: vehicle) == authenticatedID, "new store reads authenticated cache before legacy candidate")
+            try expect(reloaded.candidate(for: otherVehicle) == nil, "cache cannot cross vehicle bindings")
+            var visit = Visit()
+            visit.environment.hasRememberedPeripheral = reloaded.candidate(for: vehicle) != nil
+            try visit.check(.connectRemembered, "persisted matching candidate enables direct connection")
+        }
+    }
+
+    try run("0.2.4 selected UUID is a compatible candidate, not proof of authentication") {
+        try withIsolatedDefaults { defaults in
+            defaults.set(legacyID.uuidString, forKey: "VehicleBLE.selectedPeripheral")
+            defaults.set(String(vehicle), forKey: "VehicleBLE.selectedVehicle")
+            let candidate = RememberedVehicleStore(defaults: defaults).candidate(for: vehicle)
+            try expect(candidate == legacyID, "same-binding legacy selected UUID remains usable")
+            try expect(defaults.object(forKey: "VehicleBLE.authenticatedPeripheral") == nil, "candidate lookup does not invent successful authentication")
+            try expect(defaults.object(forKey: "VehicleBLE.authenticatedVehicle") == nil, "candidate lookup does not promote legacy association")
+            RememberedVehicleStore(defaults: defaults).rememberAuthenticated(peripheralID: authenticatedID, vehicleNumber: vehicle)
+            try expect(RememberedVehicleStore(defaults: defaults).candidate(for: vehicle) == authenticatedID, "successful new authentication replaces legacy preference")
+        }
+    }
+
+    for cache in ["authenticated", "selected"] {
+        for invalid in ["wrong vehicle", "invalid UUID", "missing vehicle", "invalid vehicle"] {
+            try run("reject \(cache) cache: \(invalid)") {
+                try withIsolatedDefaults { defaults in
+                    let peripheralKey = cache == "authenticated" ? "VehicleBLE.authenticatedPeripheral" : "VehicleBLE.selectedPeripheral"
+                    let vehicleKey = cache == "authenticated" ? "VehicleBLE.authenticatedVehicle" : "VehicleBLE.selectedVehicle"
+                    defaults.set(invalid == "invalid UUID" ? "not-a-uuid" : authenticatedID.uuidString, forKey: peripheralKey)
+                    if invalid != "missing vehicle" {
+                        defaults.set(invalid == "invalid vehicle" ? "invalid-number" : String(invalid == "wrong vehicle" ? otherVehicle : vehicle), forKey: vehicleKey)
+                    }
+                    let candidate = RememberedVehicleStore(defaults: defaults).candidate(for: vehicle)
+                    try expect(candidate == nil, "unsafe cache entry is ignored")
+                    var visit = Visit()
+                    visit.environment.hasRememberedPeripheral = candidate != nil
+                    try visit.check(.startScan, "invalid or differently bound cache must not direct-connect")
+                }
+            }
+        }
+    }
+
+    try run("invalid authenticated cache can still use valid same-binding legacy candidate") {
+        try withIsolatedDefaults { defaults in
+            defaults.set("invalid", forKey: "VehicleBLE.authenticatedPeripheral")
+            defaults.set(String(vehicle), forKey: "VehicleBLE.authenticatedVehicle")
+            defaults.set(legacyID.uuidString, forKey: "VehicleBLE.selectedPeripheral")
+            defaults.set(String(vehicle), forKey: "VehicleBLE.selectedVehicle")
+            try expect(RememberedVehicleStore(defaults: defaults).candidate(for: vehicle) == legacyID, "valid associated legacy candidate survives malformed new cache")
+        }
+    }
+
+    try run("clearing a changed binding removes authenticated and legacy candidates") {
+        try withIsolatedDefaults { defaults in
+            defaults.set(legacyID.uuidString, forKey: "VehicleBLE.selectedPeripheral")
+            defaults.set(String(vehicle), forKey: "VehicleBLE.selectedVehicle")
+            defaults.set("preserve", forKey: "SyntheticUnrelatedPreference")
+            let first = RememberedVehicleStore(defaults: defaults)
+            first.rememberAuthenticated(peripheralID: authenticatedID, vehicleNumber: vehicle)
+            first.clear()
+            let second = RememberedVehicleStore(defaults: defaults)
+            try expect(second.candidate(for: vehicle) == nil, "old binding cannot resurrect either cache")
+            try expect(second.candidate(for: otherVehicle) == nil, "new binding cannot inherit either cache")
+            for key in ["VehicleBLE.authenticatedPeripheral", "VehicleBLE.authenticatedVehicle", "VehicleBLE.selectedPeripheral", "VehicleBLE.selectedVehicle"] {
+                try expect(defaults.object(forKey: key) == nil, "clear removes \(key)")
+            }
+            try expect(defaults.string(forKey: "SyntheticUnrelatedPreference") == "preserve", "clear only touches its four owned preference keys")
+        }
+    }
+
+    print("PASS: \(scenarios) automatic-connect lifecycle/cache scenarios, \(checks) assertions.")
     print("Pure policy only; Bluetooth communication and physical vehicle behavior are not tested.")
 } catch let AutoConnectTestFailure.failed(label) {
     fputs("FAIL: \(label)\n", stderr)

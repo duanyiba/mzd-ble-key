@@ -1,0 +1,29 @@
+蓝牙车钥匙 0.2.3（build 5）构建记录
+
+2026-11-21：桌面图标更新已完成。
+
+修改：
+- 增加深蓝底、白色汽车与青色钥匙的原创图标。
+- 提供 iPhone 20/29/40/60 pt 的 2x/3x 图标与 1024 px 图标，全部不透明。
+- 将 Assets.xcassets 加入 App 资源编译，Debug/Release 均指定 AppIcon。
+- 保留 SVG 源文件与 Windows 重生成脚本。
+- 现有 UI 测试完成后附加主屏截图，未新增测试或改变绑定断言。
+
+验证：
+- Xcode 26.3 / iOS SDK 26.2，模拟器和真机编译均通过。
+- 384 项协议向量及额外控制/启动时长检查、153 项导入检查通过。
+- iPhone Air 模拟器粘贴导入、成功提示和重启保存测试通过。
+- 已目视复核安装后的 iPhone Air 主屏全图和图标裁图：车辆/钥匙图案及“蓝牙车钥匙”名称均正确显示。
+- IPA 的版本、ZIP 完整性、图标 Info.plist 配置、Assets.car 以及图标 PNG 均已检查。Xcode 将部分尺寸编入 Assets.car，不要求每种尺寸都以独立 PNG 输出。
+- 未发现真实车辆绑定密钥或模拟器测试签名身份。
+
+构建：https://github.com/duanyiba/mzd-ble-key/actions/runs/44863135509
+PR：https://github.com/duanyiba/mzd-ble-key/pull/4
+测试提交：16dbc8c1f7661753ea00ecc1bde7aaf6a3dbb00d
+主分支合并提交：6575ffd66fac96564b5d8affa7dcc77e3aceab8a
+IPA：MZD-BLE-0.2.3-unsigned.ipa
+Bundle ID：com.local.vehicleble
+IPA 大小：352383 字节
+IPA SHA256：f9aa8def783f2f18b880e257fd94a32ea67e49446c137bd8a7348a4d315e5771
+
+本包未签名，请用已有手机签名工具签名后更新，沿用当前 App 标识和签名身份。设置中版本应为 0.2.3（5）。

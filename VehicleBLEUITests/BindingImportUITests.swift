@@ -157,6 +157,7 @@ final class BindingImportUITests: XCTestCase {
             note.name = "Installed app icon capture unavailable"
             note.lifetime = .keepAlways
             add(note)
+            XCTFail("SpringBoard unavailable for required background widget check")
             return
         }
         let icon = springboard.icons.matching(identifier: "蓝牙车钥匙").firstMatch
@@ -171,7 +172,7 @@ final class BindingImportUITests: XCTestCase {
                 crop.name = "Installed VehicleBLE app icon"
                 crop.lifetime = .keepAlways
                 add(crop)
-                captureWidgetGalleryIfAvailable(icon: icon, springboard: springboard)
+                verifyBackgroundWidget(icon: icon, springboard: springboard)
                 return
             }
             if page < 3 { springboard.swipeLeft() }
@@ -180,38 +181,44 @@ final class BindingImportUITests: XCTestCase {
         note.name = "Installed app icon visibility not confirmed"
         note.lifetime = .keepAlways
         add(note)
+        XCTFail("Installed app icon must be found before verifying the background widget")
     }
 
     @MainActor
-    private func captureWidgetGalleryIfAvailable(icon: XCUIElement, springboard: XCUIApplication) {
-        // SpringBoard labels vary across iOS versions. Gallery rendering is
-        // optional evidence; application URL/gating assertions above are required.
-        func note(_ text: String) {
-            let attachment = XCTAttachment(string: text)
-            attachment.name = "Widget gallery capture note"
-            attachment.lifetime = .keepAlways
-            add(attachment)
+    private func verifyBackgroundWidget(icon: XCUIElement, springboard: XCUIApplication) {
+        // Exercise the real SpringBoard widget and OS intent dispatch. This
+        // isolated simulator has only synthetic binding data and no BLE radio.
+        func fail(_ message: String) {
+            recordWidgetUI(springboard, name: message)
+            XCTFail(message)
         }
         func button(_ labels: [String]) -> XCUIElement {
             springboard.buttons.matching(NSPredicate(format: "label IN %@", labels as NSArray)).firstMatch
         }
         icon.press(forDuration: 1.5)
         let editHome = button(["Edit Home Screen", "编辑主屏幕"])
-        guard editHome.waitForExistence(timeout: 3) else { note("Home-screen editing menu unavailable"); return }
+        guard editHome.waitForExistence(timeout: 5) else { fail("Home-screen editing menu unavailable"); return }
         editHome.tap()
         let edit = button(["Edit", "编辑"])
-        guard edit.waitForExistence(timeout: 3) else { note("Home-screen Edit button unavailable"); return }
+        guard edit.waitForExistence(timeout: 5) else { fail("Home-screen Edit button unavailable"); return }
         edit.tap()
         let addWidget = button(["Add Widget", "Add Widgets", "添加小组件"])
-        guard addWidget.waitForExistence(timeout: 3) else { note("Add Widget menu unavailable"); return }
+        guard addWidget.waitForExistence(timeout: 5) else { fail("Add Widget menu unavailable"); return }
         addWidget.tap()
         let search = springboard.searchFields.firstMatch
-        guard search.waitForExistence(timeout: 5) else { note("Widget gallery search unavailable"); return }
+        guard search.waitForExistence(timeout: 10) else { fail("Widget gallery search unavailable"); return }
         search.tap()
         search.typeText("蓝牙车钥匙")
-        let result = springboard.staticTexts["蓝牙车钥匙"].firstMatch
-        guard result.waitForExistence(timeout: 5), result.isHittable else {
-            note("VehicleBLE widget not located in gallery search; inspect installation on device")
+        let name = NSPredicate(format: "label CONTAINS %@", "蓝牙车钥匙")
+        let candidates = [springboard.buttons.matching(name).firstMatch,
+                          springboard.cells.matching(name).firstMatch,
+                          springboard.staticTexts.matching(name).firstMatch]
+        let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            candidates.contains { $0.exists && $0.isHittable }
+        }, object: nil)
+        guard XCTWaiter.wait(for: [available], timeout: 15) == .completed,
+              let result = candidates.first(where: { $0.exists && $0.isHittable }) else {
+            fail("VehicleBLE widget not located in gallery search")
             return
         }
         result.tap()
@@ -222,6 +229,67 @@ final class BindingImportUITests: XCTestCase {
             add(screenshot)
             if name.contains("small") { springboard.swipeLeft() }
         }
+        let add = button(["Add Widget", "添加小组件"])
+        guard add.waitForExistence(timeout: 5), add.isHittable else {
+            fail("Widget preview Add button unavailable"); return
+        }
+        add.tap()
+        let done = button(["Done", "完成"])
+        if done.waitForExistence(timeout: 5) { done.tap() }
+        recordWidgetUI(springboard, name: "Installed interactive vehicle widget")
+
+        let app = XCUIApplication()
+        for (index, action) in ["unlock", "lock", "trunk"].enumerated() {
+            // First action exercises a fresh app process; later actions exercise
+            // reuse of the same process. Neither may bring its UI to the front.
+            if index == 0 { app.terminate() }
+            let control = springboard.buttons["background-widget-" + action]
+            guard control.waitForExistence(timeout: 10), control.isHittable else {
+                fail("Interactive widget button missing: " + action); return
+            }
+            control.tap()
+            let foreground = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                app.state == .runningForeground
+            }, object: nil)
+            foreground.isInverted = true
+            XCTAssertEqual(XCTWaiter.wait(for: [foreground], timeout: 5), .completed,
+                           "Widget intent must not show the containing app UI")
+            XCTAssertNotEqual(app.state, .runningForeground)
+            XCTAssertEqual(springboard.state, .runningForeground)
+            recordWidgetUI(springboard, name: "Background widget tapped " + action)
+
+            // Explicitly open only after checking the background execution. Read
+            // the real persisted outcome, with no test-only launch flags/hooks.
+            app.activate()
+            app.buttons["设置"].tap()
+            let outcome = app.staticTexts["widget-background-last-result"]
+            for _ in 0..<5 {
+                if outcome.exists && outcome.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(outcome.waitForExistence(timeout: 10))
+            let title = ["unlock": "开锁", "lock": "上锁", "trunk": "后备箱"][action]!
+            XCTAssertTrue(outcome.label.contains(title), "Result must belong to tapped action")
+            XCTAssertTrue(outcome.label.contains("未发送"), "No remembered vehicle/BLE on simulator must fail without sending")
+            XCTAssertFalse(app.alerts["确认操作"].exists)
+            app.buttons["完成"].tap()
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 10))
+        }
+    }
+
+    @MainActor
+    private func recordWidgetUI(_ springboard: XCUIApplication, name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+        // Only this disposable simulator's SpringBoard is captured, never the
+        // app's secure binding input or a user's phone accessibility tree.
+        let tree = XCTAttachment(string: springboard.debugDescription)
+        tree.name = name + " accessibility"
+        tree.lifetime = .keepAlways
+        add(tree)
     }
 
     @MainActor

@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
+import AppIntents
 
 struct ContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -13,6 +14,7 @@ struct ContentView: View {
     @ScaledMetric(relativeTo: .caption) private var resultIconSize: CGFloat = 16
     @ScaledMetric(relativeTo: .caption) private var resultIconSlot: CGFloat = 20
     @StateObject private var bluetooth = BLEController.shared
+    @StateObject private var backgroundFeedback = BackgroundActionFeedbackStore.shared
     @State private var exportURL: URL?
     @State private var exportError: String?
     @State private var isConfirmingClear = false
@@ -38,7 +40,11 @@ struct ContentView: View {
     }
 
     private var canSendCommand: Bool {
-        isReady && bluetooth.vehicleControlsAllowed && !bluetooth.commandBusy
+        isReady && bluetooth.vehicleControlsAllowed && !vehicleOperationBusy
+    }
+
+    private var vehicleOperationBusy: Bool {
+        bluetooth.commandBusy || bluetooth.backgroundActionInProgress
     }
 
     var body: some View {
@@ -83,6 +89,11 @@ struct ContentView: View {
                 }
             }
             .onOpenURL(perform: handleWidgetURL)
+            .task {
+                if #available(iOS 17.0, *) {
+                    VehicleAppShortcuts.updateAppShortcutParameters()
+                }
+            }
             .sheet(item: $activeSheet, onDismiss: sheetDismissed) { presentation in
                 sheetContent(presentation)
             }
@@ -163,14 +174,14 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(bluetooth.commandBusy)
+            .disabled(vehicleOperationBusy)
         } else if !bluetooth.isConnected {
             Button { activeSheet = .settings } label: {
                 actionLabel("连接车辆", image: "antenna.radiowaves.left.and.right")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(bluetooth.commandBusy)
+            .disabled(vehicleOperationBusy)
         }
     }
 
@@ -269,7 +280,7 @@ struct ContentView: View {
 
     private var widgetShortcutExplanation: String {
         if !bluetooth.bindingLoaded { return "请先导入车辆资料；尚未发送操作。" }
-        if bluetooth.commandBusy { return "请等待当前操作结束，再确认；不会自动发送。" }
+        if vehicleOperationBusy { return "请等待当前操作结束，再确认；不会自动发送。" }
         if canSendCommand {
             if pendingWidgetRoute == .action(.trunk) {
                 return "确认周围安全后操作；命令切换后备箱状态，具体能力由车辆决定。"
@@ -316,11 +327,11 @@ struct ContentView: View {
             commandButton(.closeWindows, rowHeight: rowHeight)
             commandButton(.openTrunk, rowHeight: rowHeight)
             Button { bluetooth.refreshVehicleStatus() } label: {
-                controlLabel("刷新状态", image: "arrow.clockwise", enabled: isReady && !bluetooth.commandBusy,
+                controlLabel("刷新状态", image: "arrow.clockwise", enabled: isReady && !vehicleOperationBusy,
                              rowHeight: rowHeight)
             }
             .buttonStyle(VehicleControlButtonStyle())
-            .disabled(!isReady || bluetooth.commandBusy)
+            .disabled(!isReady || vehicleOperationBusy)
             .accessibilityLabel("刷新车辆状态")
             .accessibilityHint("重新连接并读取状态，不执行车辆操作")
         }
@@ -337,7 +348,7 @@ struct ContentView: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
-            .disabled(bluetooth.commandBusy)
+            .disabled(vehicleOperationBusy)
         }
     }
 
@@ -346,7 +357,7 @@ struct ContentView: View {
             showFeedback("最近操作", message: bluetooth.commandResult)
         } label: {
             HStack(spacing: 8) {
-                if bluetooth.commandBusy {
+                if vehicleOperationBusy {
                     ProgressView().controlSize(.small).frame(width: resultIconSlot)
                 } else {
                     Image(systemName: "clock")
@@ -355,7 +366,7 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
-                Text(bluetooth.commandBusy ? "正在等待车辆响应…" : bluetooth.commandResult)
+                Text(vehicleOperationBusy ? "正在等待车辆响应…" : bluetooth.commandResult)
                     .font(.caption)
                     .foregroundStyle(.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
@@ -483,7 +494,7 @@ struct ContentView: View {
                         Text(pasteError).font(.caption).foregroundStyle(.red)
                     }
                     Button("导入绑定") { submitPastedBinding() }
-                        .disabled(pastedBinding.isEmpty || bluetooth.commandBusy)
+                        .disabled(pastedBinding.isEmpty || vehicleOperationBusy)
                         .accessibilityIdentifier("binding-paste-submit")
                 } header: {
                     Text("粘贴完整 JSON 或 XML")
@@ -530,6 +541,7 @@ struct ContentView: View {
                         Text(bluetooth.engineStartReason).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                backgroundWidgetSection
                 connectionSection
                 bindingSection
                 diagnosticsSection
@@ -558,6 +570,30 @@ struct ContentView: View {
                 Text("下次连接需要重新导入绑定文件。")
             }
         }
+    }
+
+    private var backgroundWidgetSection: some View {
+        Section {
+            Text(backgroundFeedback.lastResultText)
+                .font(.subheadline)
+                .accessibilityIdentifier("widget-background-last-result")
+            if let date = backgroundFeedback.lastResultDate {
+                Text(date.formatted(date: .abbreviated, time: .standard))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Button("允许操作结果通知") {
+                Task { await backgroundFeedback.requestNotifications() }
+            }
+            .disabled(backgroundFeedback.requestingNotifications)
+            .accessibilityIdentifier("widget-background-notification-permission")
+            Text(backgroundFeedback.notificationStatus)
+                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("小组件与快捷指令")
+        } footer: {
+            Text("小组件或快捷指令直接请求一次操作，不打开 App、不再次确认。先在 App 成功连接过车辆，才可用记住的车辆后台连接；结果不等于车辆动作完成。")
+        }
+        .task { await backgroundFeedback.refreshNotificationStatus() }
     }
 
     private var connectionSection: some View {
@@ -596,7 +632,7 @@ struct ContentView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .disabled(bluetooth.commandBusy)
+                .disabled(vehicleOperationBusy)
             }
             Toggle("打开 App 自动连接", isOn: $bluetooth.autoConnectOnOpen)
                 .accessibilityIdentifier("auto-connect-on-open")
@@ -610,7 +646,7 @@ struct ContentView: View {
     }
 
     private var canChangeScan: Bool {
-        guard bluetooth.bindingLoaded, bluetooth.bluetoothPoweredOn, !bluetooth.commandBusy,
+        guard bluetooth.bindingLoaded, bluetooth.bluetoothPoweredOn, !vehicleOperationBusy,
               !bluetooth.isReleasingConnection, !bluetooth.isConnected else { return false }
         return ![.connecting, .reconnecting, .discovering, .subscribing, .authenticating, .ready]
             .contains(bluetooth.connectionPhase)
@@ -625,10 +661,10 @@ struct ContentView: View {
             } label: {
                 Label(bluetooth.bindingLoaded ? "更换绑定文件" : "导入绑定文件", systemImage: "square.and.arrow.down")
             }
-            .disabled(bluetooth.commandBusy)
+            .disabled(vehicleOperationBusy)
             if bluetooth.bindingLoaded {
                 Button("移除本机绑定", role: .destructive) { isConfirmingClear = true }
-                    .disabled(bluetooth.commandBusy)
+                    .disabled(vehicleOperationBusy)
             }
             if let bindingMessage {
                 Text(bindingMessage).font(.caption).foregroundStyle(.secondary)
@@ -749,7 +785,7 @@ struct ContentView: View {
     }
 
     private func requestSheet(_ next: BindingPresentation) {
-        guard !bluetooth.commandBusy else { return }
+        guard !vehicleOperationBusy else { return }
         if activeSheet != nil {
             queuedSheet = next
             activeSheet = nil
@@ -777,7 +813,7 @@ struct ContentView: View {
     }
 
     private func submitPastedBinding() {
-        guard !pastedBinding.isEmpty, !bluetooth.commandBusy else { return }
+        guard !pastedBinding.isEmpty, !vehicleOperationBusy else { return }
         guard pastedBinding.utf8.count <= BindingStore.maximumImportBytes else {
             pastedBinding = ""
             pasteError = BindingStoreError.tooLarge.localizedDescription

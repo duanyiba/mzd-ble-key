@@ -229,7 +229,8 @@ final class BindingImportUITests: XCTestCase {
             add(screenshot)
             if name.contains("small") { springboard.swipeLeft() }
         }
-        let add = button(["Add Widget", "添加小组件"])
+        // iOS 26's gallery prefix includes a leading space for the plus symbol.
+        let add = button(["Add Widget", " Add Widget", "添加小组件", " 添加小组件"])
         guard add.waitForExistence(timeout: 5), add.isHittable else {
             fail("Widget preview Add button unavailable"); return
         }

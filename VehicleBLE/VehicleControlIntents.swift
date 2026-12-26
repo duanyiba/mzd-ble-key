@@ -78,12 +78,14 @@ private enum VehicleWidgetIntentExecutor {
         // Fail closed if the system cannot route the intent to the app process.
         throw VehicleWidgetExecutionError.wrongProcess
 #else
+        let controller = BLEController.shared
+        controller.prepareForBackgroundIntent()
         let feedback = BackgroundActionFeedbackStore.shared
         // An overlapping tap must not overwrite the result of the request in flight.
-        guard let token = feedback.begin(action: action) else {
+        guard let token = feedback.begin(action: action, transportBusy: controller.backgroundActionInProgress) else {
             throw VehicleWidgetExecutionError.busy
         }
-        let result = await BLEController.shared.performBackgroundAction(action: action, requestID: UUID(), timeout: 25)
+        let result = await controller.performBackgroundAction(action: action, requestID: UUID(), timeout: 25)
         await feedback.record(action: action, result: result, token: token)
         switch result {
         case .acknowledged:

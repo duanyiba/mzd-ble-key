@@ -549,6 +549,235 @@ do {
     let authenticatedID = UUID(uuidString: "00112233-4455-6677-8899-AABBCCDDEEFF")!
     let legacyID = UUID(uuidString: "10213243-5465-7687-98A9-BACBDCEDFE0F")!
 
+    try run("session recovery keeps only recent coherent connection phases") {
+        typealias Recovery = BLESessionRecoveryPolicy
+        let samples: [(Recovery.Link, Recovery.Phase, Recovery.Decision)] = [
+            (.connecting, .connecting, .keep),
+            (.connecting, .discovering, .renew),
+            (.connecting, .subscribing, .renew),
+            (.connecting, .authenticating, .renew),
+            (.connecting, .ready, .renew),
+            (.connecting, .other, .renew),
+            (.connected, .connecting, .renew),
+            (.connected, .discovering, .keep),
+            (.connected, .subscribing, .keep),
+            (.connected, .authenticating, .keep),
+            (.connected, .ready, .keep),
+            (.connected, .other, .renew)
+        ]
+        for (index, sample) in samples.enumerated() {
+            try expect(Recovery.evaluate(link: sample.0, phase: sample.1,
+                lastProgress: 100, exchangeDeadline: nil, now: 101) == sample.2,
+                "recent phase/link combination \(index + 1) has the expected disposition")
+        }
+        let phases: [Recovery.Phase] = [.connecting, .discovering, .subscribing, .authenticating, .ready, .other]
+        for link in [Recovery.Link.disconnected, .disconnecting] {
+            for phase in phases {
+                try expect(Recovery.evaluate(link: link, phase: phase,
+                    lastProgress: 100, exchangeDeadline: 110, now: 101) == .renew,
+                    "a released or releasing link cannot be kept by a fresh protocol timestamp")
+            }
+        }
+    }
+
+    try run("connection progress and authenticated idle age have exact limits") {
+        typealias Recovery = BLESessionRecoveryPolicy
+        let progressing: [(Recovery.Link, Recovery.Phase)] = [
+            (.connecting, .connecting), (.connected, .discovering),
+            (.connected, .subscribing), (.connected, .authenticating)
+        ]
+        for (link, phase) in progressing {
+            try expect(Recovery.evaluate(link: link, phase: phase,
+                lastProgress: 100, exchangeDeadline: nil, now: 114.999) == .keep,
+                "progress just inside fifteen seconds can finish without a duplicate connection")
+            try expect(Recovery.evaluate(link: link, phase: phase,
+                lastProgress: 100, exchangeDeadline: nil, now: 115) == .renew,
+                "exactly fifteen seconds without progress requires recovery")
+            try expect(Recovery.evaluate(link: link, phase: phase,
+                lastProgress: 100, exchangeDeadline: nil, now: 100 + 8 * 60 * 60) == .renew,
+                "an overnight pending connection cannot inherit another fresh timeout")
+        }
+        try expect(Recovery.evaluate(link: .connected, phase: .ready,
+            lastProgress: 100, exchangeDeadline: nil, now: 399.999) == .keep,
+            "ready session just inside five minutes is reusable")
+        try expect(Recovery.evaluate(link: .connected, phase: .ready,
+            lastProgress: 100, exchangeDeadline: nil, now: 400) == .renew,
+            "five-minute ready limit is exclusive")
+        try expect(Recovery.evaluate(link: .connected, phase: .ready,
+            lastProgress: 100, exchangeDeadline: nil, now: 100 + 8 * 60 * 60) == .renew,
+            "reported connected and authenticated do not make an overnight session fresh")
+    }
+
+    try run("exchange expiry overrides otherwise healthy session progress") {
+        typealias Recovery = BLESessionRecoveryPolicy
+        for phase in [Recovery.Phase.authenticating, .ready] {
+            try expect(Recovery.evaluate(link: .connected, phase: phase,
+                lastProgress: 100, exchangeDeadline: 108, now: 107.999) == .keep,
+                "in-budget exchange can finish")
+            try expect(Recovery.evaluate(link: .connected, phase: phase,
+                lastProgress: 100, exchangeDeadline: 108, now: 108) == .renew,
+                "exact exchange deadline wins over the longer phase budget")
+            try expect(Recovery.evaluate(link: .connected, phase: phase,
+                lastProgress: 100, exchangeDeadline: 108, now: 109) == .renew,
+                "late callbacks cannot extend an expired exchange")
+        }
+        try expect(Recovery.evaluate(link: .connected, phase: .ready,
+            lastProgress: 100, exchangeDeadline: 1_000, now: 400) == .renew,
+            "a future exchange deadline cannot revive an old ready session")
+    }
+
+    try run("missing or invalid session timing fails closed") {
+        typealias Recovery = BLESessionRecoveryPolicy
+        let badProgress: [TimeInterval?] = [nil, -1, .nan, .infinity, -.infinity, 102]
+        for (index, progress) in badProgress.enumerated() {
+            try expect(Recovery.evaluate(link: .connected, phase: .ready,
+                lastProgress: progress, exchangeDeadline: nil, now: 101) == .renew,
+                "missing/invalid/backwards progress case \(index + 1) cannot keep a session")
+        }
+        for (index, now) in [TimeInterval(-1), .nan, .infinity, -.infinity, 99].enumerated() {
+            try expect(Recovery.evaluate(link: .connected, phase: .ready,
+                lastProgress: 100, exchangeDeadline: nil, now: now) == .renew,
+                "invalid or rolled-back current clock case \(index + 1) requires recovery")
+        }
+        for (index, deadline) in [TimeInterval(-1), .nan, .infinity, -.infinity].enumerated() {
+            try expect(Recovery.evaluate(link: .connected, phase: .ready,
+                lastProgress: 100, exchangeDeadline: deadline, now: 101) == .renew,
+                "invalid exchange deadline case \(index + 1) cannot keep a session")
+        }
+    }
+
+    try run("lost cancellation callback has a bounded recovery budget") {
+        typealias Recovery = BLESessionRecoveryPolicy
+        try expect(!Recovery.retirementExpired(startedAt: 100, now: 100), "new retirement is still in budget")
+        try expect(!Recovery.retirementExpired(startedAt: 100, now: 103.999), "wait while cancellation is inside four seconds")
+        try expect(Recovery.retirementExpired(startedAt: 100, now: 104), "missing callback expires at exactly four seconds")
+        try expect(Recovery.retirementExpired(startedAt: 100, now: 100 + 8 * 60 * 60), "overnight retirement cannot block indefinitely")
+        for (index, invalid) in [TimeInterval(-1), .nan, .infinity, -.infinity].enumerated() {
+            try expect(Recovery.retirementExpired(startedAt: invalid, now: 100), "invalid retirement start case \(index + 1) expires")
+            try expect(Recovery.retirementExpired(startedAt: 100, now: invalid), "invalid retirement current time case \(index + 1) expires")
+        }
+        try expect(Recovery.retirementExpired(startedAt: 100, now: 99), "rolled-back retirement clock cannot preserve a lock")
+    }
+
+    try run("foreground takes over an overnight request and recovers once after release") {
+        var visit = Visit(initiallyInBackground: true)
+        visit.environment.hasRememberedPeripheral = true
+        visit.beginForegroundTransition()
+        let oldToken = visit.policy.attemptToken
+        // Production cleanup first ends request ownership, then grants only a
+        // connection opportunity. This policy never retains or replays an action.
+        visit.policy.cancelCurrentVisit()
+        visit.policy.backgroundRequestEnded(recoverConnection: true)
+        let recoveryToken = visit.policy.attemptToken
+        try expect(recoveryToken != oldToken && visit.policy.isPending, "request cleanup preserves a new foreground opportunity")
+        visit.environment.isRetiring = true
+        try visit.check(.none, "willEnterForeground alone cannot start Bluetooth work")
+        visit.environment.isActive = true
+        try visit.check(.none, "active still waits for the old peripheral release")
+        try expect(!BLESessionRecoveryPolicy.retirementExpired(startedAt: 100, now: 103.999), "old transport owns its cancellation budget")
+        try expect(BLESessionRecoveryPolicy.retirementExpired(startedAt: 100, now: 100 + 8 * 60 * 60), "delayed retirement must be reconciled on wake")
+        visit.environment.isRetiring = false
+        try visit.check(.connectRemembered, "after controller retirement reconciliation, make one direct recovery attempt")
+        try expect(!visit.policy.rememberedConnectionFailed(for: oldToken), "stale request/visit failure cannot own the new fallback")
+        try expect(visit.policy.rememberedConnectionFailed(for: recoveryToken), "new direct attempt can earn one fallback")
+        visit.environment.isRetiring = true
+        try visit.check(.none, "failed recovery also waits for cancellation before scanning")
+        visit.environment.isRetiring = false
+        try visit.check(.startScan, "recovery failure receives exactly one scan")
+        try visit.check(.none, "scan completion does not loop")
+        try expect(!visit.policy.rememberedConnectionFailed(for: recoveryToken), "late duplicate timeout cannot scan again")
+    }
+
+    try run("background request ending cannot start discovery while app stays backgrounded") {
+        var visit = Visit(initiallyInBackground: true)
+        let token = visit.policy.attemptToken
+        visit.policy.backgroundRequestEnded(recoverConnection: true)
+        try expect(!visit.policy.isPending && visit.policy.attemptToken == token, "background completion grants no foreground opportunity")
+        try visit.check(.none, "late background timer cannot start scanning")
+        visit.beginForegroundTransition()
+        try visit.check(.none, "true foreground transition still waits for active")
+        visit.environment.isActive = true
+        try visit.check(.startScan, "next active foreground visit can recover normally")
+    }
+
+    try run("returning to background cancels a request recovery waiting for retirement") {
+        var visit = Visit()
+        visit.policy.cancelCurrentVisit()
+        visit.policy.backgroundRequestEnded(recoverConnection: true)
+        let token = visit.policy.attemptToken
+        visit.environment.isRetiring = true
+        try visit.check(.none, "foreground recovery waits for old cancellation")
+        visit.enterBackground()
+        visit.policy.backgroundRequestEnded(recoverConnection: true)
+        visit.environment.isRetiring = false
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "old timeout cannot revive recovery after backgrounding")
+        try visit.check(.none, "late release completion cannot scan in background")
+    }
+
+    for blocker in ["automatic setting disabled", "binding removed", "manual cancel"] {
+        try run("foreground request recovery respects \(blocker)") {
+            var visit = Visit()
+            visit.environment.hasRememberedPeripheral = true
+            visit.policy.cancelCurrentVisit()
+            visit.policy.backgroundRequestEnded(recoverConnection: true)
+            let token = visit.policy.attemptToken
+            switch blocker {
+            case "automatic setting disabled": visit.environment.enabled = false
+            case "binding removed": visit.environment.hasBinding = false
+            default: visit.policy.cancelCurrentVisit()
+            }
+            try visit.check(.none, "request completion cannot bypass the user's connection conditions")
+            visit.environment.enabled = true
+            visit.environment.hasBinding = true
+            try expect(!visit.policy.rememberedConnectionFailed(for: token), "late failure cannot undo the blocked opportunity")
+            try visit.check(.none, "condition change alone cannot recreate consumed recovery")
+        }
+    }
+
+    try run("short foreground switch preserves a healthy connection without another attempt") {
+        try expect(BLESessionRecoveryPolicy.evaluate(link: .connected, phase: .ready,
+            lastProgress: 100, exchangeDeadline: nil, now: 102) == .keep,
+            "brief background stay does not require a new handshake")
+        var visit = Visit()
+        visit.enterBackground()
+        visit.beginForegroundTransition()
+        visit.environment.isActive = true
+        visit.environment.hasConnectionOrScan = true
+        visit.policy.backgroundRequestEnded(recoverConnection: false)
+        try visit.check(.none, "existing healthy connection consumes foreground opportunity")
+        visit.environment.hasConnectionOrScan = false
+        try visit.check(.none, "later callbacks cannot start an extra automatic attempt")
+    }
+
+    try run("successful or explicitly cancelled background request grants no recovery") {
+        var visit = Visit()
+        visit.policy.cancelCurrentVisit()
+        let token = visit.policy.attemptToken
+        visit.policy.backgroundRequestEnded(recoverConnection: false)
+        try expect(visit.policy.attemptToken == token && !visit.policy.isPending, "non-recovery completion leaves a cancelled visit unchanged")
+        try visit.check(.none, "acknowledged or explicitly cancelled operation does not reconnect")
+        visit.policy.requestCurrentVisit()
+        let pendingToken = visit.policy.attemptToken
+        visit.policy.backgroundRequestEnded(recoverConnection: false)
+        try expect(visit.policy.attemptToken == pendingToken && visit.policy.isPending, "non-recovery completion also preserves an independently pending opportunity")
+    }
+
+    try run("recovered request waits for Bluetooth then successful connection ends fallback") {
+        var visit = Visit()
+        visit.environment.hasRememberedPeripheral = true
+        visit.environment.bluetoothReady = false
+        visit.policy.cancelCurrentVisit()
+        visit.policy.backgroundRequestEnded(recoverConnection: true)
+        try visit.check(.none, "foreground completion cannot bypass powered-off Bluetooth")
+        try expect(visit.policy.isPending, "Bluetooth readiness can arrive later in the same visit")
+        visit.environment.bluetoothReady = true
+        try visit.check(.connectRemembered, "one powered-on callback advances recovery")
+        let token = visit.policy.attemptToken
+        visit.policy.connectionSucceeded(for: token)
+        try expect(!visit.policy.rememberedConnectionFailed(for: token), "success makes a later failure ineligible for initial fallback")
+        try visit.check(.none, "duplicate active and completion callbacks do not scan")
+    }
+
     try run("authenticated UUID persists across store instances and wins over legacy") {
         try withIsolatedDefaults { defaults in
             defaults.set(legacyID.uuidString, forKey: "VehicleBLE.selectedPeripheral")

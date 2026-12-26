@@ -380,6 +380,7 @@ struct ContentView: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("home-latest-operation")
         .accessibilityLabel("最近操作：\(bluetooth.commandResult)")
         .accessibilityHint("点按查看完整结果")
     }

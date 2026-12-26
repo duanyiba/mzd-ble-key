@@ -18,6 +18,7 @@ final class BackgroundActionFeedbackStore: ObservableObject {
     private let pendingKey = "widgetBackgroundAction.resultPending"
     private let actionKey = "widgetBackgroundAction.lastAction"
     private var activeRequestToken: UUID?
+    private var activeRequestStartedAt: TimeInterval?
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -33,10 +34,18 @@ final class BackgroundActionFeedbackStore: ObservableObject {
     }
 
     /// Display-only crash recovery marker. Never a queue and never replayed on launch.
-    func begin(action: VehicleWidgetAction) -> UUID? {
-        guard activeRequestToken == nil else { return nil }
+    func begin(action: VehicleWidgetAction, transportBusy: Bool) -> UUID? {
+        guard !transportBusy else { return nil }
+        let now = VehicleElapsedClock.now
+        if activeRequestToken != nil {
+            // The transport already checked its deadline. Its expired continuation
+            // may still be waiting for a turn on MainActor to publish the result.
+            guard let start = activeRequestStartedAt,
+                  now - start >= BackgroundVehicleActionPolicy.maximumDuration else { return nil }
+        }
         let token = UUID()
         activeRequestToken = token
+        activeRequestStartedAt = now
         let date = Date()
         lastResultText = "\(action.title)：正在处理，结果尚未确认。"
         lastResultDate = date
@@ -50,6 +59,7 @@ final class BackgroundActionFeedbackStore: ObservableObject {
     func record(action: VehicleWidgetAction, result: BackgroundActionResult, token: UUID) async {
         guard activeRequestToken == token else { return }
         activeRequestToken = nil
+        activeRequestStartedAt = nil
         let text = "\(action.title)：\(result.message)"
         let date = Date()
         lastResultText = text

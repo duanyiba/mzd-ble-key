@@ -262,6 +262,12 @@ final class BindingImportUITests: XCTestCase {
             // Explicitly open only after checking the background execution. Read
             // the real persisted outcome, with no test-only launch flags/hooks.
             app.activate()
+            let title = ["unlock": "开锁", "lock": "上锁", "trunk": "后备箱"][action]!
+            let homeOperation = app.buttons["home-latest-operation"]
+            XCTAssertTrue(homeOperation.waitForExistence(timeout: 10))
+            let homeResult = homeOperation.label
+            XCTAssertTrue(homeResult.contains(title) && homeResult.contains("未发送"),
+                          "Home must report this action's unsent result instead of an older success")
             app.buttons["设置"].tap()
             let outcome = app.staticTexts["widget-background-last-result"]
             for _ in 0..<5 {
@@ -269,8 +275,8 @@ final class BindingImportUITests: XCTestCase {
                 app.swipeUp()
             }
             XCTAssertTrue(outcome.waitForExistence(timeout: 10))
-            let title = ["unlock": "开锁", "lock": "上锁", "trunk": "后备箱"][action]!
             XCTAssertTrue(outcome.label.contains(title), "Result must belong to tapped action")
+            XCTAssertTrue(homeResult.contains(outcome.label), "Home and the saved result must agree")
             XCTAssertTrue(outcome.label.contains("未发送"), "No remembered vehicle/BLE on simulator must fail without sending")
             XCTAssertFalse(app.alerts["确认操作"].exists)
             app.buttons["完成"].tap()

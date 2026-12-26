@@ -26,8 +26,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Parse Swift and exercise connection recovery without Apple hardware
+        run: |
+          swiftc --version
+          swiftc -frontend -parse VehicleBLE/*.swift VehicleBLEWidget/*.swift VehicleBLEUITests/*.swift
+          swiftc VehicleBLE/ForegroundAutoConnectPolicy.swift Tests/AutoConnect/main.swift -o "$RUNNER_TEMP/policy"
+          "$RUNNER_TEMP/policy"
+          bash Tests/run-session-recovery-tests.sh
+
   build:
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     timeout-minutes: 40
     defaults:
       run:

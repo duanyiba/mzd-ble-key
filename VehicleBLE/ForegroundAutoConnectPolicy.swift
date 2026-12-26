@@ -1,5 +1,48 @@
 import Foundation
 
+/// Process-local elapsed time including device sleep. Never persist these readings.
+enum VehicleElapsedClock {
+    private static let origin = ContinuousClock.now
+
+    static var now: TimeInterval {
+        let start = origin
+        let parts = start.duration(to: ContinuousClock.now).components
+        return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+    }
+}
+
+/// Decide whether an existing link can be adopted before a fresh user request.
+/// A renewal is connection work only. No vehicle command is stored here.
+enum BLESessionRecoveryPolicy {
+    enum Link { case disconnected, disconnecting, connecting, connected }
+    enum Phase { case connecting, discovering, subscribing, authenticating, ready, other }
+    enum Decision: Equatable { case keep, renew }
+    static let releaseTimeout: TimeInterval = 4
+    static let progressTimeout: TimeInterval = 15
+    static let readyIdleLimit: TimeInterval = 300
+
+    static func evaluate(link: Link, phase: Phase, lastProgress: TimeInterval?,
+                         exchangeDeadline: TimeInterval?, now: TimeInterval) -> Decision {
+        guard let progress = lastProgress, progress.isFinite, progress >= 0,
+              now.isFinite, now >= progress else { return .renew }
+        if let deadline = exchangeDeadline, !deadline.isFinite || now >= deadline { return .renew }
+        switch (link, phase) {
+        case (.connecting, .connecting), (.connected, .discovering),
+             (.connected, .subscribing), (.connected, .authenticating):
+            return now - progress < progressTimeout ? .keep : .renew
+        case (.connected, .ready):
+            return now - progress < readyIdleLimit ? .keep : .renew
+        default:
+            return .renew
+        }
+    }
+
+    static func retirementExpired(startedAt: TimeInterval, now: TimeInterval) -> Bool {
+        guard startedAt.isFinite, startedAt >= 0, now.isFinite, now >= startedAt else { return true }
+        return now - startedAt >= releaseTimeout
+    }
+}
+
 /// Stores only peripheral/vehicle identifiers. Credentials remain in Keychain.
 /// A legacy selected peripheral is a previously matched candidate, not proof of
 /// authentication; every returned candidate must complete a fresh handshake.
@@ -83,6 +126,10 @@ struct ForegroundAutoConnectPolicy {
         guard !isInBackground else { return }
         attemptToken = UUID()
         stage = .waiting
+    }
+
+    mutating func backgroundRequestEnded(recoverConnection: Bool) {
+        if recoverConnection { requestCurrentVisit() }
     }
 
     /// Take ownership of the system's unfinished restored connection, without

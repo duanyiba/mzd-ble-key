@@ -13,7 +13,7 @@ candidates = []
 seen = set()
 for app in Path('/Applications').glob('Xcode*.app'):
     resolved = app.resolve()
-    if resolved in seen or 'beta' in resolved.name.lower():
+    if resolved in seen or re.search(r'beta|rc|candidate', resolved.name, re.IGNORECASE):
         continue
     seen.add(resolved)
     developer = resolved / 'Contents/Developer'
@@ -27,7 +27,8 @@ for app in Path('/Applications').glob('Xcode*.app'):
             candidates.append((version, developer))
 if not candidates:
     raise SystemExit('No installed stable Xcode 26+ supports the requested iPhone Air UI test.')
-_, selected = max(candidates, key=lambda entry: entry[0])
+preferred = [entry for entry in candidates if entry[0][:2] == (27, 2)]
+_, selected = max(preferred or candidates, key=lambda entry: entry[0])
 print(selected)
 PY
 )"

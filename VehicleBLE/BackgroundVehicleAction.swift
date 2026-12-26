@@ -54,7 +54,7 @@ struct BackgroundActionAdmissionGate {
 }
 
 /// The controller owns one instance per accepted request. All `now` values must
-/// use the same monotonic clock (ProcessInfo.processInfo.systemUptime), not Date.
+/// use the same sleep-inclusive monotonic clock (VehicleElapsedClock).
 /// This policy authorizes at most one connection preparation and one command
 /// submission. It performs no Bluetooth, Keychain or vehicle operation itself.
 struct BackgroundVehicleActionPolicy {

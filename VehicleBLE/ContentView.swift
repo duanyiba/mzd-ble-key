@@ -96,12 +96,19 @@ struct ContentView: View {
             .background { KeyBackdrop() }
             .navigationTitle("Mazda CX-5")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
+            // The system can infer the wrong bar style over a custom gradient
+            // after an appearance switch. Keep a faint, visible background so
+            // the navigation and status bars both apply the requested scheme.
+            .toolbarBackground((scheme == .dark ? Color.black : Color.white).opacity(0.06), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(scheme, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
                         Text("Mazda CX-5").font(.headline.weight(.bold))
-                        Text("2018  ·  蓝牙车钥匙").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                            .foregroundStyle(scheme == .dark ? Color.white : Color.black)
+                        Text("2018  ·  蓝牙车钥匙").font(.caption2.weight(.medium))
+                            .foregroundStyle((scheme == .dark ? Color.white : Color.black).opacity(0.74))
                     }
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .accessibilityElement(children: .combine)
@@ -110,8 +117,9 @@ struct ContentView: View {
                     Button { activeSheet = .settings } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: actionIconSize, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(accentInk)
                     }
+                    .tint(accentInk)
                     .accessibilityLabel("设置")
                 }
             }
@@ -208,12 +216,6 @@ struct ContentView: View {
                 .offset(x: artWidth * 0.26, y: -artHeight * 0.10)
             }
             .frame(width: area.size.width, height: height)
-            .background {
-                AngularGradient(colors: [.clear, .white.opacity(0.13), .clear, .white.opacity(0.07), .clear],
-                                center: UnitPoint(x: 0.5, y: 0.91))
-                    .mask(RadialGradient(colors: [.white, .clear], center: .center, startRadius: 18, endRadius: 188))
-                    .allowsHitTesting(false)
-            }
         }
         .frame(height: height)
     }
@@ -551,7 +553,7 @@ struct ContentView: View {
 
     private func controlLabel(_ title: String, image: String, enabled: Bool,
                               rowHeight: CGFloat, primary: Bool = false) -> some View {
-        let stacked = rowHeight >= 68 && dynamicTypeSize <= .large
+        let stacked = rowHeight >= 64 && dynamicTypeSize <= .large
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 5)) : AnyLayout(HStackLayout(spacing: 9))
         return layout {
             Image(systemName: image)

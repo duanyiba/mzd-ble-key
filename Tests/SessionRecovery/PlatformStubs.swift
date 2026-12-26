@@ -1,5 +1,23 @@
 import Foundation
 
+// Shadow only the SDK clock name at test compile time. The production
+// VehicleElapsedClock implementation is compiled unchanged and observes elapsed
+// time through this minimal Instant/Duration interface, including simulated sleep.
+enum ContinuousClock {
+    struct Instant {
+        fileprivate let seconds: TimeInterval
+        func duration(to other: Instant) -> Duration { .seconds(other.seconds - seconds) }
+    }
+    private static var simulatedSleep: TimeInterval = 0
+    static var now: Instant {
+        Instant(seconds: ProcessInfo.processInfo.systemUptime + simulatedSleep)
+    }
+    static func advance(by seconds: TimeInterval) {
+        precondition(Thread.isMainThread && seconds.isFinite && seconds >= 0)
+        simulatedSleep += seconds
+    }
+}
+
 // These in-memory substitutes deliberately import neither CoreBluetooth/UIKit
 // nor Security. No fixture can discover, connect to, or write to a real vehicle.
 protocol ObservableObject: AnyObject {}

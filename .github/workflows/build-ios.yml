@@ -21,9 +21,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: vehicleble-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     defaults:
       run:
@@ -64,17 +68,6 @@ jobs:
       - name: Compile for iOS Simulator
         run: bash scripts/check-build.sh
 
-      - name: Test binding import and widget links on iPhone Air
-        id: binding_ui_tests
-        timeout-minutes: 18
-        run: bash scripts/check-import-ui.sh
-
-      - name: Capture iPhone Air first screen
-        id: simulator_screenshot
-        timeout-minutes: 8
-        continue-on-error: true
-        run: bash scripts/capture-simulator.sh
-
       - name: Build unsigned device IPA
         run: bash scripts/build-unsigned.sh
 
@@ -90,14 +83,11 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - name: Save binding paste UI test results
-        if: ${{ always() && steps.binding_ui_tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: VehicleBLE-binding-paste-UI-results-${{ github.run_number }}
-          path: build/ImportUITests/
-          if-no-files-found: warn
-          retention-days: 7
+      - name: Capture iPhone Air first screen
+        id: simulator_screenshot
+        timeout-minutes: 8
+        continue-on-error: true
+        run: bash scripts/capture-simulator.sh
 
       - name: Save simulator layout screenshots
         if: ${{ always() && steps.simulator_screenshot.outcome != 'skipped' }}
@@ -108,3 +98,18 @@ jobs:
           path: build/SimulatorScreenshots/
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Test binding import and widget links on iPhone Air
+        id: binding_ui_tests
+        timeout-minutes: 18
+        run: bash scripts/check-import-ui.sh
+
+      - name: Save binding paste UI test results
+        if: ${{ always() && steps.binding_ui_tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: VehicleBLE-binding-paste-UI-results-${{ github.run_number }}
+          path: build/ImportUITests/
+          if-no-files-found: warn
+          retention-days: 7
+

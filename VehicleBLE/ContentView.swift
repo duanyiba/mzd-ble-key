@@ -5,7 +5,9 @@ import AppIntents
 
 struct ContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .subheadline) private var controlIconSize: CGFloat = 20
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .subheadline) private var controlIconSize: CGFloat = 21
     @ScaledMetric(relativeTo: .subheadline) private var controlIconSlot: CGFloat = 28
     @ScaledMetric(relativeTo: .subheadline) private var statusIconSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var statusIconSlot: CGFloat = 20
@@ -31,9 +33,16 @@ struct ContentView: View {
     @State private var isShowingFeedback = false
     @State private var feedbackTitle = ""
     @State private var feedbackMessage = ""
+    @State private var doorFeedback: DoorFeedback?
+    @State private var choosingDoorCommand = false
+    @State private var orbitReset = 0
+    @State private var handlePosition: CGPoint?
 
     private let engineMinuteChoices = [5, 10, 15, 20, 25, 30, 35, 40]
-    private let controlColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    private var accentInk: Color {
+        scheme == .dark ? Color(red: 0.49, green: 0.90, blue: 1)
+                        : Color(red: 0.01, green: 0.32, blue: 0.52)
+    }
 
     private var isReady: Bool {
         bluetooth.connectionPhase == .ready && bluetooth.isAuthenticated
@@ -50,43 +59,73 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
+                let layout = KeyLayout(height: geometry.size.height,
+                                       setup: !bluetooth.bindingLoaded || !bluetooth.isConnected,
+                                       warning: showStartHint, shortcut: pendingWidgetRoute != nil,
+                                       enlarged: dynamicTypeSize > .large)
                 ScrollView {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 10) {
+                        if layout.carHeight > 0 {
+                            vehiclePreview(height: layout.carHeight)
+                        }
                         compactStatus
                         widgetShortcutPanel
                         setupAction
-                        controlGrid(rowHeight: controlRowHeight(availableHeight: geometry.size.height))
-                        durationMenu
-                        if isReady && !bluetooth.engineStartAllowed {
-                            Text(bluetooth.engineStartReason)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        controlGrid(rowHeight: layout.rowHeight)
+                        VStack(spacing: 0) {
+                            durationMenu
+                            if showStartHint {
+                                Text(bluetooth.engineStartReason)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.bottom, 7)
+                            }
+                            Divider()
+                            latestResult
                         }
-                        latestResult
-                        Text("操作回包不等于动作完成，请核对车辆实际状态。")
-                            .font(.caption2)
+                        .padding(.horizontal, 16)
+                        .modifier(DashboardSurface())
+                        Text("动画和回包仅供参考，请核对车辆实际状态。")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
                 }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("蓝牙车钥匙")
+            .background { KeyBackdrop() }
+            .navigationTitle("Mazda CX-5")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text("Mazda CX-5").font(.headline.weight(.bold))
+                        Text("2018  ·  蓝牙车钥匙").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .accessibilityElement(children: .combine)
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { activeSheet = .settings } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: actionIconSize, weight: .semibold))
-                            .frame(minWidth: 44, minHeight: 44)
+                            .foregroundStyle(.primary)
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel("设置")
                 }
+            }
+            .onChange(of: scenePhase) { phase in
+                if phase != .active {
+                    doorFeedback = nil
+                    choosingDoorCommand = false
+                }
+            }
+            .onChange(of: isReady) { ready in
+                if !ready { doorFeedback = nil }
             }
             .onOpenURL(perform: handleWidgetURL)
             .task {
@@ -133,37 +172,129 @@ struct ContentView: View {
         }
     }
 
-    private var compactStatus: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: isReady ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
-                    .font(.system(size: statusIconSize, weight: .semibold))
-                    .frame(width: statusIconSlot)
-                    .accessibilityHidden(true)
-                Text(connectionHeadline)
-            }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(connectionColor)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .accessibilityElement(children: .combine)
-                .onTapGesture { showFeedback("连接状态", message: bluetooth.stateText) }
-            HStack(spacing: 6) {
-                statusIndicator("手机", value: bluetooth.bluetoothPoweredOn ? "蓝牙已开" : "蓝牙未就绪",
-                                color: bluetooth.bluetoothPoweredOn ? .blue : .gray)
-                statusIndicator("车辆", value: vehicleConnectionText,
-                                color: bluetooth.isConnected ? .blue : .gray)
-                statusIndicator("鉴权", value: authenticationText, color: isReady ? .green : .gray)
-            }
-            if isReady && !bluetooth.vehicleControlsAllowed {
-                Text(bluetooth.vehicleControlRestriction)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+    private var showStartHint: Bool {
+        isReady && bluetooth.vehicleControlsAllowed && !bluetooth.engineStartAllowed
+    }
+
+    private func vehiclePreview(height: CGFloat) -> some View {
+        GeometryReader { area in
+            ZStack(alignment: .bottomLeading) {
+                CarOrbitView(resetID: orbitReset, onDoor: { choosingDoorCommand = true }) { projected in
+                    if handlePosition != projected { handlePosition = projected }
+                }
+                .frame(width: area.size.width, height: area.size.height)
+                Button { orbitReset &+= 1 } label: {
+                    Image(systemName: "rotate.3d")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 35, height: 35)
+                        .background(.thinMaterial, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("车模视角复位")
+                .accessibilityHint("在车身上左右或上下拖动可旋转")
+                .accessibilityIdentifier("vehicle-orbit-reset")
+                let point = handlePosition ?? CGPoint(x: area.size.width - 24, y: area.size.height - 24)
+                Group {
+                    if let feedback = doorFeedback {
+                        DoorRequestView(unlocking: feedback.unlocking)
+                            .id(feedback.id)
+                            .task(id: feedback.id) {
+                                try? await Task.sleep(nanoseconds: 1_350_000_000)
+                                if !Task.isCancelled, doorFeedback?.id == feedback.id {
+                                    doorFeedback = nil
+                                }
+                            }
+                    } else {
+                        doorMenu
+                    }
+                }
+                .position(x: max(40, min(area.size.width - 40, point.x)),
+                          y: max(30, min(area.size.height - 30, point.y)))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .frame(height: height)
+    }
+
+    private var doorMenu: some View {
+        Button { choosingDoorCommand = true } label: {
+            Image(systemName: "key.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 33, height: 33)
+                .background(.black.opacity(0.52), in: Circle())
+                .overlay { Circle().strokeBorder(.white.opacity(0.82), lineWidth: 1.3) }
+                .shadow(color: .black.opacity(0.20), radius: 4, y: 2)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("车门操作")
+        .accessibilityHint("选择开锁或上锁")
+        .accessibilityIdentifier("vehicle-door-menu")
+        .confirmationDialog("车门操作", isPresented: $choosingDoorCommand, titleVisibility: .visible) {
+            Button("开锁") { requestDoor(.unlock) }.disabled(!canSendCommand)
+            Button("上锁") { requestDoor(.lock) }.disabled(!canSendCommand)
+            Button("取消", role: .cancel) {}
+        } message: {
+            if !canSendCommand {
+                Text(vehicleOperationBusy ? "正在处理其他操作" :
+                        (isReady ? bluetooth.vehicleControlRestriction : "请先连接车辆并完成鉴权"))
+            } else {
+                Text("选择后发送一次请求，请核对车辆实际状态。")
+            }
+        }
+    }
+
+    private func requestDoor(_ command: VehicleCommand) {
+        guard command == .lock || command == .unlock,
+              UIApplication.shared.applicationState == .active, isCommandEnabled(command) else { return }
+        pendingWidgetRoute = nil
+        bluetooth.sendCommand(command)
+        // Transient request feedback only. Neither a response nor this animation
+        // tells us the physical lock position. Never infer the next command.
+        if bluetooth.commandBusy {
+            doorFeedback = DoorFeedback(unlocking: command == .unlock)
+        }
+    }
+
+    private var compactStatus: some View {
+        Button { showFeedback("连接状态", message: bluetooth.stateText) } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 8) {
+                    Image(systemName: isReady ? "checkmark.shield.fill" : "antenna.radiowaves.left.and.right")
+                        .font(.system(size: statusIconSize, weight: .semibold))
+                        .frame(width: statusIconSlot)
+                        .foregroundStyle(connectionColor)
+                        .accessibilityHidden(true)
+                    Text(connectionHeadline)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "info.circle").font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                let direction = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 4))
+                direction {
+                    statusIndicator("手机", value: bluetooth.bluetoothPoweredOn ? "蓝牙已开" : "未就绪",
+                                    active: bluetooth.bluetoothPoweredOn)
+                    statusIndicator("车辆", value: vehicleConnectionText, active: bluetooth.isConnected)
+                    statusIndicator("鉴权", value: authenticationText, active: isReady)
+                }
+                if isReady && !bluetooth.vehicleControlsAllowed && connectionHeadline != bluetooth.vehicleControlRestriction {
+                    Text(bluetooth.vehicleControlRestriction).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
+            .modifier(DashboardSurface())
+            .contentShape(RoundedRectangle(cornerRadius: 23))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("查看完整连接状态")
     }
 
     @ViewBuilder
@@ -173,14 +304,14 @@ struct ContentView: View {
                 actionLabel("导入车辆绑定文件", image: "square.and.arrow.down")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .modifier(SetupActionStyle())
             .disabled(vehicleOperationBusy)
         } else if !bluetooth.isConnected {
             Button { activeSheet = .settings } label: {
                 actionLabel("连接车辆", image: "antenna.radiowaves.left.and.right")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .modifier(SetupActionStyle())
             .disabled(vehicleOperationBusy)
         }
     }
@@ -223,18 +354,17 @@ struct ContentView: View {
         }
     }
 
-    private func statusIndicator(_ title: String, value: String, color: Color) -> some View {
-        Text("\(title) · \(value)")
-        .font(.caption2)
-        .foregroundStyle(color)
+    private func statusIndicator(_ title: String, value: String, active: Bool) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(active ? accentInk : Color.secondary.opacity(0.64))
+                .frame(width: 6, height: 6).accessibilityHidden(true)
+            Text(title).foregroundStyle(.secondary)
+            Text(value).foregroundStyle(active ? accentInk : Color.primary)
+        }
+        .font(.caption.weight(.medium))
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
-    }
-
-    private func controlRowHeight(availableHeight: CGFloat) -> CGFloat {
-        let shortcutSpace: CGFloat = pendingWidgetRoute == nil ? 0 : 106
-        return min(96, max(52, (availableHeight - 390 - shortcutSpace) / 4))
     }
 
     @ViewBuilder
@@ -272,7 +402,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
-            .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+            .modifier(DashboardSurface())
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("widget-shortcut-panel")
         }
@@ -314,11 +444,16 @@ struct ContentView: View {
         // This explicitly labelled card button is the confirmation. Opening a URL never sends.
         pendingWidgetRoute = nil
         pendingCommand = nil
-        bluetooth.sendCommand(command)
+        if command == .unlock || command == .lock {
+            requestDoor(command)
+        } else {
+            bluetooth.sendCommand(command)
+        }
     }
 
     private func controlGrid(rowHeight: CGFloat) -> some View {
-        LazyVGrid(columns: controlColumns, spacing: 8) {
+        let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        return LazyVGrid(columns: columns, spacing: 10) {
             commandButton(.unlock, rowHeight: rowHeight)
             commandButton(.lock, rowHeight: rowHeight)
             commandButton(.startEngine, rowHeight: rowHeight)
@@ -332,14 +467,18 @@ struct ContentView: View {
             }
             .buttonStyle(VehicleControlButtonStyle())
             .disabled(!isReady || vehicleOperationBusy)
+            .accessibilityIdentifier("home-command-refresh")
             .accessibilityLabel("刷新车辆状态")
             .accessibilityHint("重新连接并读取状态，不执行车辆操作")
         }
+        .modifier(KeyGlassGroup())
     }
 
     private var durationMenu: some View {
         HStack {
-            Text("启动时长").font(.subheadline)
+            Image(systemName: "timer").frame(width: resultIconSlot).foregroundStyle(accentInk)
+                .accessibilityHidden(true)
+            Text("启动时长").font(.subheadline.weight(.medium))
             Spacer()
             Picker("启动运行时长", selection: $selectedEngineMinutes) {
                 ForEach(engineMinuteChoices, id: \.self) { minutes in
@@ -348,8 +487,10 @@ struct ContentView: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
+            .tint(accentInk)
             .disabled(vehicleOperationBusy)
         }
+        .frame(minHeight: 44)
     }
 
     private var latestResult: some View {
@@ -360,14 +501,14 @@ struct ContentView: View {
                 if vehicleOperationBusy {
                     ProgressView().controlSize(.small).frame(width: resultIconSlot)
                 } else {
-                    Image(systemName: "clock")
+                    Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: resultIconSize, weight: .regular))
                         .frame(width: resultIconSlot)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(accentInk)
                         .accessibilityHidden(true)
                 }
                 Text(vehicleOperationBusy ? "正在等待车辆响应…" : bluetooth.commandResult)
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -376,8 +517,8 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            .padding(10)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home-latest-operation")
@@ -389,40 +530,44 @@ struct ContentView: View {
         Button {
             guard isCommandEnabled(command) else { return }
             pendingWidgetRoute = nil
-            if command.requiresConfirmation {
+            if command == .unlock || command == .lock {
+                requestDoor(command)
+            } else if command.requiresConfirmation {
                 pendingCommand = command
                 isConfirmingCommand = true
             } else {
                 bluetooth.sendCommand(command)
             }
         } label: {
-            controlLabel(command.title, image: command.systemImage, enabled: isCommandEnabled(command), rowHeight: rowHeight)
+            controlLabel(command.title, image: command.systemImage, enabled: isCommandEnabled(command),
+                         rowHeight: rowHeight, primary: command == .unlock || command == .lock)
         }
         .buttonStyle(VehicleControlButtonStyle())
         .disabled(!isCommandEnabled(command))
+        .accessibilityLabel(command.title)
+        .accessibilityIdentifier("home-command-" + command.rawValue)
     }
 
-    private func controlLabel(_ title: String, image: String, enabled: Bool, rowHeight: CGFloat) -> some View {
-        HStack(spacing: 8) {
+    private func controlLabel(_ title: String, image: String, enabled: Bool,
+                              rowHeight: CGFloat, primary: Bool = false) -> some View {
+        let stacked = rowHeight >= 68 && dynamicTypeSize <= .large
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 5)) : AnyLayout(HStackLayout(spacing: 9))
+        return layout {
             Image(systemName: image)
-                .font(.system(size: controlIconSize, weight: .semibold))
+                .font(.system(size: controlIconSize + (primary ? 2 : 0), weight: .medium))
                 .frame(width: controlIconSlot)
+                .foregroundStyle(enabled ? (primary ? Color.white : accentInk) : Color.primary.opacity(0.60))
                 .accessibilityHidden(true)
             Text(title)
+                .foregroundStyle(enabled ? (primary ? Color.white : Color.primary) : Color.primary.opacity(0.62))
         }
-            .font(.subheadline.weight(.semibold))
+            .font(primary ? .body.weight(.semibold) : .subheadline.weight(.medium))
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: rowHeight)
-            .foregroundStyle(enabled ? Color.accentColor : Color(uiColor: .label).opacity(0.64))
-            .background(enabled ? Color.accentColor.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(enabled ? Color.accentColor.opacity(0.45) : Color(uiColor: .separator), lineWidth: 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
+            .modifier(KeyGlassButton(enabled: enabled, primary: primary))
     }
 
     private func isCommandEnabled(_ command: VehicleCommand) -> Bool {
@@ -466,6 +611,8 @@ struct ContentView: View {
                     Text("支持 binding.json 或原 App 的 plist。文件无法打开时，可改为粘贴 JSON 或 XML 内容。")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { KeyBackdrop() }
             .navigationTitle("导入车辆绑定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -503,6 +650,8 @@ struct ContentView: View {
                     Text("请先在文件中复制内容，再由你手动粘贴。输入以圆点保护，不会自动读取剪贴板。关闭此页面后清空输入。")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { KeyBackdrop() }
             .navigationTitle("粘贴绑定内容")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -534,7 +683,6 @@ struct ContentView: View {
                 Section("当前状态") {
                     Label(connectionHeadline, systemImage: "antenna.radiowaves.left.and.right")
                         .foregroundStyle(connectionColor)
-                    Text(bluetooth.stateText).font(.subheadline)
                     if !bluetooth.vehicleControlsAllowed {
                         Text(bluetooth.vehicleControlRestriction).font(.caption).foregroundStyle(.secondary)
                     }
@@ -550,6 +698,8 @@ struct ContentView: View {
                     Text(appVersion).font(.subheadline)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { KeyBackdrop() }
             .navigationTitle("连接与设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -865,6 +1015,158 @@ struct ContentView: View {
     }
 }
 
+// Reserve space for the status, controls and result before sizing the illustration.
+// At accessibility sizes ScrollView preserves full text and minimum tap targets.
+private struct KeyLayout {
+    let carHeight: CGFloat
+    let rowHeight: CGFloat
+
+    init(height: CGFloat, setup: Bool, warning: Bool, shortcut: Bool, enlarged: Bool) {
+        let fixed: CGFloat = 278 + (setup ? 61 : 0) + (warning ? 33 : 0) + (shortcut ? 118 : 0)
+        let flexible = height - fixed
+        let car = shortcut ? 0 : min(196, max(100, flexible * 0.37))
+        carHeight = car
+        rowHeight = max(52, min(enlarged ? 72 : 94, floor((flexible - car) / 4)))
+    }
+}
+
+private struct KeyBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    var body: some View {
+        let dark = scheme == .dark
+        ZStack {
+            LinearGradient(colors: dark
+                ? [Color(red: 0.08, green: 0.14, blue: 0.22), Color(red: 0.025, green: 0.052, blue: 0.105)]
+                : [Color(red: 0.93, green: 0.97, blue: 1), Color(red: 0.81, green: 0.89, blue: 0.97)],
+                startPoint: .top, endPoint: .bottom)
+            if !opaque {
+                RadialGradient(colors: [Color.white.opacity(dark ? 0.18 : 0.9), .clear],
+                               center: UnitPoint(x: 0.48, y: 0.23), startRadius: 0, endRadius: 205)
+                RadialGradient(colors: [Color.cyan.opacity(dark ? 0.25 : 0.22), .clear],
+                               center: UnitPoint(x: 0, y: 0.43), startRadius: 0, endRadius: 285)
+                RadialGradient(colors: [Color.indigo.opacity(dark ? 0.38 : 0.21), .clear],
+                               center: UnitPoint(x: 1.04, y: 0.67), startRadius: 0, endRadius: 290)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct DashboardSurface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+        if opaque || contrast == .increased {
+            content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+                .overlay { shape.strokeBorder(.secondary.opacity(0.55)) }
+        } else {
+            content.background(.thinMaterial, in: shape)
+                .overlay {
+                    shape.strokeBorder(LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.30 : 0.98),
+                                                               .white.opacity(0.04), .white.opacity(0.28)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing),
+                                       lineWidth: 0.8)
+                }
+        }
+    }
+}
+
+private struct SetupActionStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        let color = Color(red: 0.02, green: 0.36, blue: 0.64)
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).tint(color).controlSize(.large)
+        } else {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(color).controlSize(.large)
+        }
+    }
+}
+
+private struct KeyGlassGroup: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 4) { content }
+        } else {
+            content
+        }
+    }
+}
+
+private struct KeyGlassButton: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    let enabled: Bool
+    let primary: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+        let blue = Color(red: 0.02, green: 0.33, blue: 0.63)
+        if opaque || contrast == .increased {
+            content.background(primary && enabled ? blue : Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+                .overlay { shape.strokeBorder(.secondary, lineWidth: 1) }
+        } else if #available(iOS 26.0, *) {
+            if enabled {
+                content.glassEffect(.regular.tint(primary ? blue : nil).interactive(), in: shape)
+            } else {
+                content.glassEffect(.regular.tint(primary ? blue.opacity(0.12) : nil), in: shape)
+            }
+        } else if primary && enabled {
+            content.background(blue.gradient, in: shape)
+        } else {
+            content.modifier(DashboardSurface())
+        }
+    }
+}
+
+private struct DoorFeedback: Identifiable {
+    let id = UUID()
+    let unlocking: Bool
+}
+
+private struct DoorRequestView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var moved = false
+    let unlocking: Bool
+
+    var body: some View {
+        let open = reduceMotion || moved ? unlocking : !unlocking
+        VStack(spacing: 3) {
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: 7, y: 15))
+                    path.addLine(to: CGPoint(x: 7, y: 10))
+                    path.addCurve(to: CGPoint(x: 21, y: 10),
+                                  control1: CGPoint(x: 7, y: 0.7), control2: CGPoint(x: 21, y: 0.7))
+                    path.addLine(to: CGPoint(x: 21, y: 15))
+                }
+                .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(open ? -32 : 0), anchor: UnitPoint(x: 0.25, y: 0.54))
+                .offset(x: open ? -1 : 0, y: open ? -2 : 0)
+                RoundedRectangle(cornerRadius: 4).fill(.white).frame(width: 23, height: 15).offset(y: 6)
+                Circle().fill(.black.opacity(0.8)).frame(width: 4, height: 4).offset(y: 6)
+            }
+            .frame(width: 28, height: 28)
+            Text(unlocking ? "开锁请求" : "上锁请求").font(.caption2.weight(.medium))
+                .foregroundStyle(.white).fixedSize()
+        }
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .allowsHitTesting(false)
+        .onAppear {
+            if !reduceMotion {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.68).delay(0.12)) { moved = true }
+            }
+        }
+    }
+}
+
 private enum BindingPresentation: String, Identifiable {
     case settings, importOptions, document, paste
     var id: String { rawValue }
@@ -878,8 +1180,13 @@ private enum PendingBindingImport {
 
 /// A custom style keeps disabled controls legible while .disabled still prevents actions.
 private struct VehicleControlButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.82 : 1)
+        configuration.label
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
 

@@ -19,6 +19,8 @@ final class BindingImportUITests: XCTestCase {
 
         let importButton = app.buttons["导入车辆绑定文件"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 10), "Fresh simulator must start without a binding")
+        assertHomeControlsFitWithoutScrolling(app, context: "Home without a binding")
+        verifyUnboundVehicleDoorMenu(app)
         importButton.tap()
         let pasteOption = app.buttons["binding-import-paste"]
         XCTAssertTrue(pasteOption.waitForExistence(timeout: 10), "Import menu must open")
@@ -54,10 +56,82 @@ final class BindingImportUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["连接车辆"].waitForExistence(timeout: 10))
+        assertHomeControlsFitWithoutScrolling(app, context: "Home after saved binding relaunch")
         try assertSavedBindingInSettings(app)
         try verifyAutomaticConnectionPreference(app)
         try verifyWidgetShortcutRoutes(app)
         captureInstalledHomeScreenIcon()
+    }
+
+    @MainActor
+    private func assertHomeControlsFitWithoutScrolling(_ app: XCUIApplication, context: String) {
+        let scrollView = app.scrollViews.firstMatch
+        XCTAssertTrue(scrollView.waitForExistence(timeout: 10), "Home must expose its visible scroll area")
+        let viewport = app.windows.firstMatch.frame.intersection(scrollView.frame)
+        XCTAssertFalse(viewport.isNull || viewport.isEmpty, "Home viewport must be on screen")
+        // Disabled controls need a geometry assertion: isHittable alone is not
+        // evidence that their whole frame fits. Never scroll to find these rows.
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = context + " without scrolling"
+        screen.lifetime = .keepAlways
+        add(screen)
+
+        for action in ["unlock", "lock", "startEngine", "stopEngine",
+                       "openWindows", "closeWindows", "openTrunk", "refresh"] {
+            let control = app.buttons["home-command-" + action].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 5), "\(context): missing \(action)")
+            XCTAssertTrue(control.frame.width > 0 && control.frame.height > 0,
+                          "\(context): \(action) must have a visible frame")
+            XCTAssertTrue(viewport.insetBy(dx: -0.5, dy: -0.5).contains(control.frame),
+                          "\(context): \(action) must fit entirely on the first screen; viewport=\(viewport), control=\(control.frame)")
+            XCTAssertFalse(control.isEnabled, "\(context): no vehicle command is available without Bluetooth authentication")
+        }
+
+        let result = app.buttons["home-latest-operation"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5), "\(context): latest operation must be present")
+        XCTAssertTrue(result.frame.width > 0 && result.frame.height > 0)
+        XCTAssertTrue(viewport.insetBy(dx: -0.5, dy: -0.5).contains(result.frame),
+                      "\(context): latest operation must fit entirely on the first screen")
+    }
+
+    @MainActor
+    private func verifyUnboundVehicleDoorMenu(_ app: XCUIApplication) {
+        let result = app.buttons["home-latest-operation"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        let resultBeforeMenu = result.label
+        XCTAssertTrue(resultBeforeMenu.contains("尚未发送操作"))
+
+        let entry = app.descendants(matching: .any)["vehicle-door-menu"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "The vehicle model must expose its door menu")
+        let button = app.buttons["vehicle-door-menu"].firstMatch
+        let doorMenu = button.exists ? button : entry
+        XCTAssertTrue(doorMenu.isEnabled && doorMenu.isHittable, "An unbound vehicle can open the menu without sending a command")
+        doorMenu.tap()
+
+        // SwiftUI may expose a confirmationDialog as a sheet, alert, or another
+        // container. Match its visible title and actions rather than its type.
+        let title = app.staticTexts["车门操作"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        for (label, action) in [("开锁", "unlock"), ("上锁", "lock")] {
+            let menuAction = app.buttons.matching(NSPredicate(
+                format: "label == %@ AND identifier != %@", label, "home-command-" + action
+            )).firstMatch
+            XCTAssertTrue(menuAction.waitForExistence(timeout: 5), "Door menu must show \(label)")
+            XCTAssertTrue(menuAction.frame.width > 0 && menuAction.frame.height > 0)
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(menuAction.frame), "Door action must be on screen")
+            XCTAssertFalse(menuAction.isEnabled, "Door menu must not bypass the Bluetooth/authentication gate")
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Unbound vehicle door menu disabled"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        let cancel = app.buttons["取消"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5) && cancel.isHittable)
+        cancel.tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+        XCTAssertEqual(result.label, resultBeforeMenu, "Opening and cancelling the door menu must not send a vehicle command")
     }
 
     @MainActor

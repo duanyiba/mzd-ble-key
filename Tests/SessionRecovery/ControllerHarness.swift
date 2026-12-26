@@ -26,6 +26,9 @@ private func flushMainQueue() async {
 extension BLEController {
     @MainActor
     fileprivate static func syntheticFixture(phase: BLEConnectionPhase) -> (BLEController, CBPeripheral) {
+        // Initialize the real production clock's origin before advancing time.
+        _ = VehicleElapsedClock.now
+        ContinuousClock.advance(by: 1)
         UserDefaults.standard.reset()
         BindingStore.shared.credentials = BindingCredentials()
         BindingStore.shared.availableCredentials = BindingCredentials()
@@ -54,22 +57,31 @@ extension BLEController {
         controller.connectionPhase = phase
         controller.isConnected = phase == .ready
         controller.isAuthenticated = phase == .ready
-        controller.lastSessionProgress = VehicleElapsedClock.now - 3600
+        let recordedAt = VehicleElapsedClock.now
+        expect(recordedAt > 0, "fixture must record a valid positive progress timestamp")
+        controller.lastSessionProgress = recordedAt
         if phase == .ready {
             controller.businessCharacteristic = CBCharacteristic()
             controller.cryptoContext = TBoxCodec.Context()
             controller.reportedWashRepair = false
             controller.latestVehicleStatus = 0
-            controller.vehicleStatusReceivedAt = VehicleElapsedClock.now - 3600
+            controller.vehicleStatusReceivedAt = recordedAt
             controller.refreshControlAvailability()
         }
+        ContinuousClock.advance(by: 8 * 60 * 60)
+        expect(VehicleElapsedClock.now - recordedAt >= 8 * 60 * 60,
+               "the production elapsed clock must observe eight hours of simulated sleep")
         return (controller, peripheral)
     }
 
     @MainActor
     fileprivate func expireSyntheticRetirements() {
         expect(!retiringPeripherals.isEmpty, "old transport must first be retired")
-        for id in retiringPeripherals.keys { retirementStartedAt[id] = VehicleElapsedClock.now - 3600 }
+        for id in retiringPeripherals.keys {
+            expect((retirementStartedAt[id] ?? -1) > 0,
+                   "release timeout must begin from a valid timestamp, not the invalid-time branch")
+        }
+        ContinuousClock.advance(by: BLESessionRecoveryPolicy.releaseTimeout + 0.01)
         recoverExpiredRetirements()
         expect(retiringPeripherals.isEmpty, "expired missing cancellation callback must not block forever")
         expect(!isReleasingConnection, "UI must leave the releasing state")
@@ -208,6 +220,7 @@ extension BLEController {
         expect(controller.central === manager && manager.connectionRequests == 1,
                "normal callback must reconnect on the existing manager")
         _ = controller.finishSyntheticAuthentication()
+        ContinuousClock.advance(by: BLESessionRecoveryPolicy.releaseTimeout + 0.01)
         watchdog.perform()
         await flushMainQueue()
         expect(controller.central === manager && controller.isAuthenticated,
@@ -352,6 +365,77 @@ extension BLEController {
                "bounded transport recovery must never submit a vehicle command")
         print("PASS repeated missing cancellation: one manager replacement, then stops without auto-loop")
     }
+
+    @MainActor
+    fileprivate static func testOvernightUnsubmittedRequestExpiresUnsent() async {
+        let (controller, peripheral) = syntheticFixture(phase: .connecting)
+        controller.lastSessionProgress = VehicleElapsedClock.now
+        let request = Task { @MainActor in
+            await controller.performBackgroundAction(action: .unlock, requestID: UUID(), timeout: 25)
+        }
+        await waitFor("unsubmitted request must adopt the current connecting session") {
+            controller.backgroundRequest?.policy.connectionAttemptStarted == true
+        }
+        expect(controller.backgroundRequest?.policy.commandSubmitted == false && peripheral.commandWrites == 0,
+               "request must still be waiting, with no vehicle command committed")
+        let requestDeadline = controller.backgroundRequest!.policy.deadline
+        expect(requestDeadline > VehicleElapsedClock.now, "request must initially have a valid future deadline")
+        ContinuousClock.advance(by: 8 * 60 * 60)
+        expect(VehicleElapsedClock.now > requestDeadline, "simulated sleep must pass the real request deadline")
+        // This is the actual intent-entry recovery hook, not a direct injected
+        // fail/cancel. It must classify the elapsed request through production code.
+        controller.prepareForBackgroundIntent()
+        let result = await request.value
+        if case .notSent(let reason) = result {
+            expect(reason.contains("超时") && !reason.contains("时限无效"),
+                   "valid elapsed time must take the timeout branch, not invalid timing")
+        } else { fatalError("unsubmitted overnight request must be reported as not sent") }
+        expect(controller.backgroundRequest == nil && !controller.backgroundActionInProgress,
+               "expired unsubmitted request must release its ownership")
+        // Simulate a connect event already queued before the app resumed.
+        peripheral.state = .connected
+        controller.centralManager(controller.central, didConnect: peripheral)
+        controller.prepareForBackgroundIntent()
+        expect(peripheral.commandWrites == 0 && controller.pendingExchange == nil,
+               "late connection completion must not execute an expired request")
+        controller.disconnect()
+        print("PASS overnight unsubmitted request: elapsed timeout is not sent, late connection cannot execute it")
+    }
+
+    @MainActor
+    fileprivate static func testOvernightSubmittedRequestRemainsUnknown() async {
+        let (controller, peripheral) = syntheticFixture(phase: .ready)
+        controller.lastSessionProgress = VehicleElapsedClock.now
+        controller.vehicleStatusReceivedAt = VehicleElapsedClock.now
+        let request = Task { @MainActor in
+            await controller.performBackgroundAction(action: .lock, requestID: UUID(), timeout: 25)
+        }
+        await waitFor("submitted request must reach the one actual command write") { peripheral.commandWrites == 1 }
+        guard let exchange = controller.pendingExchange, let characteristic = controller.businessCharacteristic,
+              let inFlight = controller.backgroundRequest else { fatalError("expected in-flight synthetic command") }
+        expect(inFlight.policy.commandSubmitted && inFlight.policy.deadline > VehicleElapsedClock.now,
+               "committed request must initially have a valid deadline")
+        ContinuousClock.advance(by: 8 * 60 * 60)
+        controller.prepareForBackgroundIntent()
+        let result = await request.value
+        if case .outcomeUnknown(let reason) = result {
+            expect(reason.contains("超时") && !reason.contains("时限无效"),
+                   "committed request must expire by elapsed time and remain unknown")
+        } else { fatalError("submitted overnight request must never be reported as unsent or successful") }
+        // A matching old ACK/reply arriving after resume must not convert an
+        // expired outcome to success, nor recreate or retransmit the old command.
+        characteristic.value = Data(TBoxCodec.header(type: 0x82, subtype: 0, sequence: exchange.sequence)
+            + [0x81] + Array(repeating: UInt8(0), count: 15))
+        controller.peripheral(peripheral, didWriteValueFor: characteristic, error: nil)
+        controller.peripheral(peripheral, didUpdateValueFor: characteristic, error: nil)
+        controller.prepareForBackgroundIntent()
+        expect(controller.backgroundRequest == nil && controller.pendingExchange == nil && !controller.commandBusy,
+               "expired submitted request must stay terminal after late responses")
+        expect(peripheral.commandWrites == 1 && controller.commandResult.contains("未确认"),
+               "overnight response uncertainty must not trigger a second write or a success claim")
+        controller.disconnect()
+        print("PASS overnight submitted request: unknown outcome, matching late reply cannot replay or succeed")
+    }
 }
 
 @main
@@ -369,7 +453,9 @@ private struct SessionRecoveryTests {
             await BLEController.testDeferredBindingRead()
             await BLEController.testShortBackgroundVisitPreservesFallback()
             await BLEController.testRepeatedMissingCancellationIsBounded()
-            print("Session recovery controller integration: 8 scenarios passed (synthetic transport only).")
+            await BLEController.testOvernightUnsubmittedRequestExpiresUnsent()
+            await BLEController.testOvernightSubmittedRequestRemainsUnknown()
+            print("Session recovery controller integration: 10 scenarios passed (synthetic transport only).")
             finished = true
         }
         // Keep the real Darwin main thread alive so production preconditions,

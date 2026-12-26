@@ -112,14 +112,17 @@ final class BindingImportUITests: XCTestCase {
         // container. Match its visible title and actions rather than its type.
         let title = app.staticTexts["车门操作"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        for (label, action) in [("开锁", "unlock"), ("上锁", "lock")] {
-            let menuAction = app.buttons.matching(NSPredicate(
-                format: "label == %@ AND identifier != %@", label, "home-command-" + action
-            )).firstMatch
-            XCTAssertTrue(menuAction.waitForExistence(timeout: 5), "Door menu must show \(label)")
-            XCTAssertTrue(menuAction.frame.width > 0 && menuAction.frame.height > 0)
-            XCTAssertTrue(app.windows.firstMatch.frame.contains(menuAction.frame), "Door action must be on screen")
-            XCTAssertFalse(menuAction.isEnabled, "Door menu must not bypass the Bluetooth/authentication gate")
+        let message = app.staticTexts["请先连接车辆并完成鉴权"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame))
+        // iOS 26.2 displays the reason in an anchored popover and omits
+        // disabled actions. Other versions can render them dimmed. Check every
+        // matching control, including the dashboard behind the presentation.
+        for label in ["开锁", "上锁"] {
+            let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
+            for button in matches.allElementsBoundByIndex {
+                XCTAssertFalse(button.isEnabled, "An unauthenticated \(label) action was enabled")
+            }
         }
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Unbound vehicle door menu disabled"
@@ -127,8 +130,13 @@ final class BindingImportUITests: XCTestCase {
         add(screenshot)
 
         let cancel = app.buttons["取消"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5) && cancel.isHittable)
-        cancel.tap()
+        if cancel.exists && cancel.isHittable {
+            cancel.tap()
+        } else {
+            // A popover has no explicit Cancel. Dismiss it in the unused margin
+            // to the left of the illustration, away from all vehicle controls.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.20)).tap()
+        }
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: title)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
         XCTAssertEqual(result.label, resultBeforeMenu, "Opening and cancelling the door menu must not send a vehicle command")
@@ -149,7 +157,8 @@ final class BindingImportUITests: XCTestCase {
             let confirm = app.buttons["widget-confirm-command"]
             XCTAssertTrue(confirm.waitForExistence(timeout: 5))
             XCTAssertFalse(confirm.isEnabled, "A shortcut must require completed vehicle authentication")
-            XCTAssertTrue(app.buttons["最近操作：尚未发送操作"].exists, "Opening a shortcut must not send a vehicle command")
+            XCTAssertEqual(app.buttons["home-latest-operation"].label, "最近操作：尚未发送操作",
+                           "Opening a shortcut must not send a vehicle command")
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "Widget shortcut \(action) awaiting vehicle authentication"
             screenshot.lifetime = .keepAlways
@@ -168,7 +177,7 @@ final class BindingImportUITests: XCTestCase {
 
         app.open(URL(string: "vehicleble://widget/startEngine")!)
         XCTAssertFalse(panel.waitForExistence(timeout: 2), "Unsupported widget actions must be ignored")
-        XCTAssertTrue(app.buttons["最近操作：尚未发送操作"].exists)
+        XCTAssertEqual(app.buttons["home-latest-operation"].label, "最近操作：尚未发送操作")
     }
 
     @MainActor

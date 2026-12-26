@@ -102,7 +102,7 @@ final class BindingImportUITests: XCTestCase {
         XCTAssertTrue(resultBeforeMenu.contains("尚未发送操作"))
 
         let entry = app.descendants(matching: .any)["vehicle-door-menu"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 10), "The vehicle model must expose its door menu")
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "The vehicle artwork must expose its door menu")
         let button = app.buttons["vehicle-door-menu"].firstMatch
         let doorMenu = button.exists ? button : entry
         XCTAssertTrue(doorMenu.isEnabled && doorMenu.isHittable, "An unbound vehicle can open the menu without sending a command")

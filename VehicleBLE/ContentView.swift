@@ -35,9 +35,6 @@ struct ContentView: View {
     @State private var feedbackMessage = ""
     @State private var doorFeedback: DoorFeedback?
     @State private var choosingDoorCommand = false
-    @State private var orbitReset = 0
-    @State private var handlePosition: CGPoint?
-
     private let engineMinuteChoices = [5, 10, 15, 20, 25, 30, 35, 40]
     private var accentInk: Color {
         scheme == .dark ? Color(red: 0.49, green: 0.90, blue: 1)
@@ -178,25 +175,23 @@ struct ContentView: View {
 
     private func vehiclePreview(height: CGFloat) -> some View {
         GeometryReader { area in
-            ZStack(alignment: .bottomLeading) {
-                CarOrbitView(resetID: orbitReset, onDoor: { choosingDoorCommand = true }) { projected in
-                    if handlePosition != projected { handlePosition = projected }
-                }
-                .frame(width: area.size.width, height: area.size.height)
-                Button { orbitReset &+= 1 } label: {
-                    Image(systemName: "rotate.3d")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 35, height: 35)
-                        .background(.thinMaterial, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("车模视角复位")
-                .accessibilityHint("在车身上左右或上下拖动可旋转")
-                .accessibilityIdentifier("vehicle-orbit-reset")
-                let point = handlePosition ?? CGPoint(x: area.size.width - 24, y: area.size.height - 24)
-                Group {
+            let artWidth = min(area.size.width, height * 2)
+            let artHeight = artWidth / 2
+            ZStack {
+                Ellipse()
+                    .fill(Color.black.opacity(scheme == .dark ? 0.40 : 0.17))
+                    .frame(width: artWidth * 0.87, height: artHeight * 0.10)
+                    .blur(radius: 7)
+                    .offset(y: artHeight * 0.382)
+                    .accessibilityHidden(true)
+                Image("SoulRedCX5")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: artWidth, height: artHeight)
+                    .accessibilityHidden(true)
+                // The source cutout is 2:1. Anchor the control at the front door
+                // handle, accounting for any horizontal or vertical letterboxing.
+                ZStack {
                     if let feedback = doorFeedback {
                         DoorRequestView(unlocking: feedback.unlocking)
                             .id(feedback.id)
@@ -210,8 +205,14 @@ struct ContentView: View {
                         doorMenu
                     }
                 }
-                .position(x: max(40, min(area.size.width - 40, point.x)),
-                          y: max(30, min(area.size.height - 30, point.y)))
+                .offset(x: artWidth * 0.26, y: -artHeight * 0.10)
+            }
+            .frame(width: area.size.width, height: height)
+            .background {
+                AngularGradient(colors: [.clear, .white.opacity(0.13), .clear, .white.opacity(0.07), .clear],
+                                center: UnitPoint(x: 0.5, y: 0.91))
+                    .mask(RadialGradient(colors: [.white, .clear], center: .center, startRadius: 18, endRadius: 188))
+                    .allowsHitTesting(false)
             }
         }
         .frame(height: height)
@@ -226,7 +227,7 @@ struct ContentView: View {
                 .background(.black.opacity(0.52), in: Circle())
                 .overlay { Circle().strokeBorder(.white.opacity(0.82), lineWidth: 1.3) }
                 .shadow(color: .black.opacity(0.20), radius: 4, y: 2)
-                .frame(width: 44, height: 44)
+                .frame(width: 68, height: 58)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

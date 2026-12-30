@@ -5,6 +5,7 @@ import AppIntents
 
 struct ContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .subheadline) private var controlIconSize: CGFloat = 20
     @ScaledMetric(relativeTo: .subheadline) private var controlIconSlot: CGFloat = 28
     @ScaledMetric(relativeTo: .subheadline) private var statusIconSize: CGFloat = 16
@@ -569,6 +570,12 @@ struct ContentView: View {
             } message: {
                 Text("下次连接需要重新导入绑定文件。")
             }
+            .onChange(of: scenePhase) { phase in
+                // 从系统设置返回时，系统权限可能已经改变；不能只相信进入本页时的旧状态。
+                if phase == .active {
+                    Task { await backgroundFeedback.refreshNotificationStatus() }
+                }
+            }
         }
     }
 
@@ -581,19 +588,30 @@ struct ContentView: View {
                 Text(date.formatted(date: .abbreviated, time: .standard))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Button("允许操作结果通知") {
-                Task { await backgroundFeedback.requestNotifications() }
+            Button(backgroundFeedback.notificationState.actionTitle) {
+                handleNotificationAction()
             }
-            .disabled(backgroundFeedback.requestingNotifications)
+            .disabled(backgroundFeedback.notificationState == .checking ||
+                      backgroundFeedback.requestingNotifications)
             .accessibilityIdentifier("widget-background-notification-permission")
             Text(backgroundFeedback.notificationStatus)
                 .font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("widget-background-notification-status")
         } header: {
             Text("小组件与快捷指令")
         } footer: {
-            Text("小组件或快捷指令直接请求一次操作，不打开 App、不再次确认。先在 App 成功连接过车辆，才可用记住的车辆后台连接；结果不等于车辆动作完成。")
+            Text("后台入口每次只请求一次操作，不打开 App、不再次确认；先在 App 成功连接过车辆，才可复用记住的车辆。切换上锁只在当前会话收到 15 秒内状态报告时决定方向，否则不发送；后备箱三个入口都发送原协议的切换指令，关闭需车辆支持电动尾门。收到车辆应答不等于动作完成。系统允许通知后，结果通知仍可能受专注模式、静音或后台调度影响；最近结果始终保存在本机。")
         }
         .task { await backgroundFeedback.refreshNotificationStatus() }
+    }
+
+    private func handleNotificationAction() {
+        if backgroundFeedback.notificationState.opensSystemSettings {
+            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+            UIApplication.shared.open(url)
+        } else {
+            Task { await backgroundFeedback.requestNotifications() }
+        }
     }
 
     private var connectionSection: some View {

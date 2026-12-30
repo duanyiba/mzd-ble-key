@@ -111,6 +111,7 @@ final class BLEController: NSObject, ObservableObject {
     private var matchedPeripheralIDs = Set<UUID>()
     private var latestVehicleStatus: UInt32?
     private var vehicleStatusReceivedAt: Date?
+    private var vehicleStatusReceivedAtUptime: TimeInterval?
     private var vehicleStatusExpiryWork: DispatchWorkItem?
     private var reportedWashRepair: Bool?
 
@@ -119,7 +120,7 @@ final class BLEController: NSObject, ObservableObject {
     private final class BackgroundRequest {
         var policy: BackgroundVehicleActionPolicy
         let peripheralID: UUID
-        var continuation: CheckedContinuation<BackgroundActionResult, Never>?
+        var continuation: CheckedContinuation<BackgroundActionOutcome, Never>?
         var deadlineWork: DispatchWorkItem?
         var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
@@ -387,11 +388,16 @@ final class BLEController: NSObject, ObservableObject {
     /// Invoked in the main app by an explicit widget action. It never queues an
     /// action for a later launch and never scans or retries a vehicle command.
     @MainActor
-    func performBackgroundAction(action: VehicleWidgetAction, requestID: UUID,
-                                 timeout: TimeInterval = 25) async -> BackgroundActionResult {
+    func performBackgroundAction(_ request: VehicleActionRequest, requestID: UUID,
+                                 timeout: TimeInterval = 25) async -> BackgroundActionOutcome {
+        let selectedBeforeDecision = request.fixedAction
         guard backgroundRequest == nil, !commandBusy,
-              backgroundAdmission.canAdmit(now: ProcessInfo.processInfo.systemUptime) else { return .busy }
-        if Task.isCancelled { return .cancelled }
+              backgroundAdmission.canAdmit(now: ProcessInfo.processInfo.systemUptime) else {
+            return BackgroundActionOutcome(result: .busy, selectedAction: selectedBeforeDecision)
+        }
+        if Task.isCancelled {
+            return BackgroundActionOutcome(result: .cancelled, selectedAction: selectedBeforeDecision)
+        }
 
         let credentials: BindingCredentials
         do {
@@ -401,10 +407,12 @@ final class BLEController: NSObject, ObservableObject {
                 credentials = loaded
                 bindingLoaded = true
             } else {
-                return .notSent("请先打开 App 导入车辆绑定资料")
+                return BackgroundActionOutcome(result: .notSent("请先打开 App 导入车辆绑定资料"),
+                                               selectedAction: selectedBeforeDecision)
             }
         } catch {
-            return .notSent("绑定资料暂不可用，请解锁 iPhone 后打开 App 检查")
+            return BackgroundActionOutcome(result: .notSent("绑定资料暂不可用，请解锁 iPhone 后打开 App 检查"),
+                                           selectedAction: selectedBeforeDecision)
         }
         bindingLoaded = true
 
@@ -412,30 +420,33 @@ final class BLEController: NSObject, ObservableObject {
         if let peripheral = activePeripheral {
             guard isCurrent(peripheral), matchedPeripheralIDs.contains(peripheral.identifier),
                   defaults.string(forKey: Keys.selectedVehicle) == String(credentials.deviceNumber) else {
-                return .notSent("当前连接与绑定车辆不匹配，请打开 App 检查")
+                return BackgroundActionOutcome(result: .notSent("当前连接与绑定车辆不匹配，请打开 App 检查"),
+                                               selectedAction: selectedBeforeDecision)
             }
             peripheralID = peripheral.identifier
         } else if let remembered = rememberedVehicleStore.candidate(for: credentials.deviceNumber) {
             peripheralID = remembered
         } else {
-            return .notSent("尚未记住车辆，请先在 App 中完成一次连接")
+            return BackgroundActionOutcome(result: .notSent("尚未记住车辆，请先在 App 中完成一次连接"),
+                                           selectedAction: selectedBeforeDecision)
         }
 
-        let policy = BackgroundVehicleActionPolicy(requestID: requestID, action: action,
+        let policy = BackgroundVehicleActionPolicy(requestID: requestID, request: request,
             bindingID: credentials.deviceNumber, now: ProcessInfo.processInfo.systemUptime, timeout: timeout)
-        let request = BackgroundRequest(policy: policy, peripheralID: peripheralID)
+        let backgroundRequest = BackgroundRequest(policy: policy, peripheralID: peripheralID)
         let token = policy.token
         return await withTaskCancellationHandler(operation: {
-            await withCheckedContinuation { (continuation: CheckedContinuation<BackgroundActionResult, Never>) in
+            await withCheckedContinuation { (continuation: CheckedContinuation<BackgroundActionOutcome, Never>) in
                 // Recheck after entering the continuation: no concurrent caller
                 // can replace an already admitted request, even with the same ID.
                 guard self.backgroundRequest == nil, !self.commandBusy,
                       self.backgroundAdmission.canAdmit(now: ProcessInfo.processInfo.systemUptime) else {
-                    continuation.resume(returning: .busy)
+                    continuation.resume(returning: BackgroundActionOutcome(result: .busy,
+                                                                           selectedAction: request.fixedAction))
                     return
                 }
-                request.continuation = continuation
-                self.backgroundRequest = request
+                backgroundRequest.continuation = continuation
+                self.backgroundRequest = backgroundRequest
                 self.backgroundActionInProgress = true
                 self.foregroundAutoConnectPolicy.cancelCurrentVisit()
                 self.foregroundAutoConnectionID = nil
@@ -458,19 +469,19 @@ final class BLEController: NSObject, ObservableObject {
                         }
                     }
                 }
-                guard self.backgroundRequest === request else {
+                guard self.backgroundRequest === backgroundRequest else {
                     if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
                     return
                 }
-                request.backgroundTask = backgroundTask
+                backgroundRequest.backgroundTask = backgroundTask
                 let deadline = DispatchWorkItem { [weak self] in
-                    self?.failBackgroundRequest(token: token, message: "本次后台操作等待超时")
+                    self?.timeoutBackgroundRequest(token: token)
                 }
-                request.deadlineWork = deadline
+                backgroundRequest.deadlineWork = deadline
                 DispatchQueue.main.asyncAfter(
                     deadline: .now() + max(0, policy.deadline - ProcessInfo.processInfo.systemUptime),
                     execute: deadline)
-                self.record("收到一次小组件\(action.title)请求；限时处理，不自动重发")
+                self.record("收到一次小组件\(request.title)请求；限时处理，不自动重发")
                 self.advanceBackgroundRequest()
             }
         }, onCancel: { [weak self] in
@@ -489,6 +500,18 @@ final class BLEController: NSObject, ObservableObject {
         guard let request = backgroundRequest,
               let result = request.policy.cancel(token: token) else { return }
         completeBackgroundRequest(request, result: result, terminateConnection: true)
+    }
+
+    private func timeoutBackgroundRequest(token: UUID) {
+        guard let request = backgroundRequest else { return }
+        let message: String
+        if request.policy.isToggleLockRequest && !request.policy.commandSubmitted &&
+            request.policy.resolvedAction == nil {
+            message = "等待车辆锁状态超时，未判断开锁或上锁方向"
+        } else {
+            message = "本次后台操作等待超时"
+        }
+        failBackgroundRequest(token: token, message: message)
     }
 
     private func failBackgroundRequest(token: UUID, message: String) {
@@ -512,8 +535,9 @@ final class BLEController: NSObject, ObservableObject {
                                            result: BackgroundActionResult,
                                            terminateConnection: Bool) {
         guard backgroundRequest === request else { return }
-        // Clear ownership before canceling Core Bluetooth. Late callbacks can no
-        // longer advance this request or resume its continuation a second time.
+        // Freeze the resolved direction before clearing ownership. Late callbacks
+        // can no longer advance this request or resume its continuation twice.
+        let outcome = BackgroundActionOutcome(result: result, selectedAction: request.policy.action)
         backgroundRequest = nil
         backgroundActionInProgress = false
         request.deadlineWork?.cancel()
@@ -530,15 +554,17 @@ final class BLEController: NSObject, ObservableObject {
             }
             setState(result.message, phase: .disconnected)
         }
-        commandResult = result.message
-        record("小组件请求结束：\(result.message)")
+        let resultTitle = request.policy.requestedAction.resultTitle(selectedAction: outcome.selectedAction)
+        let feedbackText = "\(resultTitle)：\(result.message)"
+        commandResult = feedbackText
+        record("小组件请求结束：\(feedbackText)")
         if request.backgroundTask != .invalid {
             UIApplication.shared.endBackgroundTask(request.backgroundTask)
             request.backgroundTask = .invalid
         }
         let continuation = request.continuation
         request.continuation = nil
-        continuation?.resume(returning: result)
+        continuation?.resume(returning: outcome)
     }
 
     private func advanceBackgroundRequest() {
@@ -590,6 +616,24 @@ final class BLEController: NSObject, ObservableObject {
                 failBackgroundRequest(token: request.policy.token, message: vehicleControlRestriction)
                 return
             }
+            if request.policy.isToggleLockRequest {
+                // Resolve only at command eligibility from this authenticated
+                // session's latest report. Resolution and the single command
+                // submission happen in the same main-thread turn with no await,
+                // so the freshness check sits immediately before the only write.
+                let now = ProcessInfo.processInfo.systemUptime
+                let statusAge = vehicleStatusReceivedAtUptime.map { now - $0 }
+                if let result = request.policy.resolveLockToggle(token: request.policy.token,
+                        currentBindingID: BindingStore.shared.credentials?.deviceNumber,
+                        now: now, statusWord: latestVehicleStatus, statusAge: statusAge) {
+                    completeBackgroundRequest(request, result: result, terminateConnection: true)
+                    return
+                }
+                guard request.policy.action != nil else {
+                    stateText = "切换上锁等待当前会话的有效车辆状态回包"
+                    return
+                }
+            }
             sendBackgroundCommand(request, peripheral: peripheral)
             return
         }
@@ -635,8 +679,13 @@ final class BLEController: NSObject, ObservableObject {
     }
 
     private func sendBackgroundCommand(_ request: BackgroundRequest, peripheral: CBPeripheral) {
+        guard let selectedAction = request.policy.action else {
+            failBackgroundRequest(token: request.policy.token,
+                                  message: "车辆锁状态尚未确认，未判断开锁或上锁方向")
+            return
+        }
         let command: VehicleCommand
-        switch request.policy.action {
+        switch selectedAction {
         case .unlock: command = .unlock
         case .lock: command = .lock
         case .trunk: command = .openTrunk
@@ -1289,8 +1338,10 @@ final class BLEController: NSObject, ObservableObject {
                 // Captured lock bits do not reliably match the commanded physical
                 // action. Do not promote this raw status into a lock-success claim.
                 let statusWord = bytes[4..<8].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+                let statusReceivedAt = ProcessInfo.processInfo.systemUptime
                 latestVehicleStatus = statusWord
                 vehicleStatusReceivedAt = Date()
+                vehicleStatusReceivedAtUptime = statusReceivedAt
                 reportedWashRepair = TBoxCodec.isWashRepairEnabled(statusWord: statusWord)
                 refreshControlAvailability()
                 stateText = vehicleControlsAllowed ? "蓝牙连接与车辆鉴权正常" : vehicleControlRestriction
@@ -1408,6 +1459,7 @@ final class BLEController: NSObject, ObservableObject {
     private func invalidateVehicleStatus() {
         latestVehicleStatus = nil
         vehicleStatusReceivedAt = nil
+        vehicleStatusReceivedAtUptime = nil
         vehicleStatusExpiryWork?.cancel()
         vehicleStatusExpiryWork = nil
         refreshEngineStartGate()

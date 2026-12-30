@@ -29,6 +29,18 @@ func policy(action: VehicleWidgetAction = .unlock, timeout: TimeInterval = 25,
                                   bindingID: syntheticBinding, now: now, timeout: timeout)
 }
 
+func togglePolicy(timeout: TimeInterval = 25, now: TimeInterval = start,
+                  requestID: UUID = UUID()) -> BackgroundVehicleActionPolicy {
+    BackgroundVehicleActionPolicy(requestID: requestID, bindingID: syntheticBinding,
+                                  now: now, timeout: timeout)
+}
+
+func requestPolicy(_ request: VehicleActionRequest, timeout: TimeInterval = 25,
+                   now: TimeInterval = start, requestID: UUID = UUID()) -> BackgroundVehicleActionPolicy {
+    BackgroundVehicleActionPolicy(requestID: requestID, request: request,
+                                  bindingID: syntheticBinding, now: now, timeout: timeout)
+}
+
 func isNotSent(_ result: BackgroundActionResult?) -> Bool {
     if case .some(.notSent(_)) = result { return true }
     return false
@@ -305,6 +317,226 @@ do {
         try expect(!gate.canAdmit(now: start - 1), "earlier clock reading cannot bypass interval")
         gate.didSubmit(now: start - 1)
         try expect(!gate.canAdmit(now: start + 100), "backwards submission timestamp cannot shorten the interval")
+    }
+
+    try run("lock-status resolver uses only a fresh low nibble") {
+        for word in [UInt32(0x0000_0000), 0x0000_0010, 0xA5A5_A5A0, 0xFFFF_FFF0] {
+            try expect(VehicleLockToggleResolver.action(statusWord: word, age: 0) == .unlock,
+                       "low nibble zero means reported locked, so toggle unlocks")
+        }
+        for word in [UInt32(1), 2, 4, 8, 10, 15, 0xFFFF_FFFF] {
+            try expect(VehicleLockToggleResolver.action(statusWord: word, age: 0) == .lock,
+                       "any nonzero low nibble means reported not locked, so toggle locks")
+        }
+        for age in [TimeInterval(0), 14.999, VehicleLockToggleResolver.maximumReportAge.nextDown, 15 - 0.000001] {
+            try expect(VehicleLockToggleResolver.action(statusWord: 1, age: age) == .lock,
+                       "report younger than 15 seconds can resolve a direction")
+        }
+        try expect(VehicleLockToggleResolver.maximumReportAge == 15, "the report freshness boundary stays at 15 seconds")
+    }
+
+    try run("missing, stale or unmeasurable lock status never resolves") {
+        try expect(VehicleLockToggleResolver.action(statusWord: nil, age: 0) == nil, "missing word cannot choose")
+        try expect(VehicleLockToggleResolver.action(statusWord: 1, age: nil) == nil, "missing monotonic timestamp cannot choose")
+        for age in [TimeInterval(15), 15.001, 30, -0.001, .nan, .infinity, -.infinity] {
+            try expect(VehicleLockToggleResolver.action(statusWord: 1, age: age) == nil,
+                       "invalid or expired age cannot choose a direction")
+        }
+    }
+
+    try run("toggle direction is chosen once, then frozen through one submission and acknowledgement") {
+        var request = togglePolicy()
+        let token = request.token
+        try expect(request.requestedAction == .toggleLock && request.isToggleLockRequest, "toggle request is represented explicitly")
+        try expect(request.action == nil && request.resolvedAction == nil, "toggle begins without a guessed direction")
+        try expect(!request.markCommandSubmitted(token: token, currentBindingID: syntheticBinding, now: start),
+                   "toggle cannot submit before a direction is reserved")
+        try prepare(&request)
+        try expect(!request.markCommandSubmitted(token: token, currentBindingID: syntheticBinding, now: start + 0.5),
+                   "connection preparation alone still cannot submit a toggle")
+        try expect(request.result == nil, "waiting for status is not an outcome")
+        try expect(request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                             now: start + 0.6, statusWord: 1, statusAge: 0) == nil,
+                   "fresh reported-not-locked status resolves without completing")
+        try expect(request.action == .lock && request.resolvedAction == .lock, "reported not locked resolves to lock")
+        try expect(request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                             now: start + 0.7, statusWord: 0, statusAge: 0) == nil,
+                   "a duplicate report after resolution is ignored")
+        try expect(request.action == .lock, "a later opposite report cannot flip the frozen direction")
+        try submit(&request, now: start + 1)
+        try expect(!request.markCommandSubmitted(token: token, currentBindingID: syntheticBinding, now: start + 1.5),
+                   "a resolved toggle still allows exactly one write")
+        try expect(request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                             now: start + 2, statusWord: 0, statusAge: 0) == nil,
+                   "resolution cannot change after submission")
+        try expect(request.action == .lock, "submission keeps the selected direction")
+        try expect(request.finishAcknowledged(token: token, currentBindingID: syntheticBinding, now: start + 3) == .acknowledged,
+                   "the submitted toggle accepts its matching acknowledgement")
+        try expect(request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                             now: start + 3.1, statusWord: 0, statusAge: 0) == nil,
+                   "late status cannot change a completed toggle")
+        try expect(request.action == .lock && request.result == .acknowledged,
+                   "terminal result retains the direction actually sent")
+    }
+
+    try run("fresh reported-locked status resolves a toggle toward unlock") {
+        var request = togglePolicy()
+        let token = request.token
+        try prepare(&request)
+        try expect(request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                             now: start + 0.5, statusWord: 0xFFFF_FFF0, statusAge: 14.999) == nil,
+                   "valid near-expiry report can decide one direction")
+        try expect(request.action == .unlock && request.resolvedAction == .unlock, "reported locked resolves to unlock")
+        try submit(&request, now: start + 1)
+        try expect(request.finishAcknowledged(token: token, currentBindingID: syntheticBinding, now: start + 2) == .acknowledged,
+                   "resolved unlock uses the ordinary single acknowledgement")
+        try expect(request.action == .unlock, "acknowledgement does not erase which direction was selected")
+    }
+
+    for (index, item) in [(Optional<UInt32>.none, Optional<TimeInterval>.some(0)),
+                          (.some(1), Optional<TimeInterval>.none),
+                          (.some(1), .some(15)),
+                          (.some(1), .some(-1)),
+                          (.some(1), .some(.nan)),
+                          (.some(1), .some(.infinity))].enumerated() {
+        try run("toggle fails closed without fresh status case \(index + 1)") {
+            var request = togglePolicy()
+            let token = request.token
+            try prepare(&request)
+            let terminal = request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                                     now: start + 1, statusWord: item.0, statusAge: item.1)
+            try expect(isNotSent(terminal), "missing or invalid freshness rejects without transmission")
+            try expect(request.result == terminal && request.resolvedAction == nil && !request.commandSubmitted,
+                       "rejected toggle retains no guessed direction or submission")
+            try expect(!request.markCommandSubmitted(token: token, currentBindingID: syntheticBinding, now: start + 2),
+                       "a later callback cannot revive the rejected toggle")
+            try expect(request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                                 now: start + 3, statusWord: 1, statusAge: 0) == nil,
+                       "a later fresh report does not replace the terminal unsent result")
+        }
+    }
+
+    try run("toggle resolution cannot bypass preparation, token, binding or deadline") {
+        var unprepared = togglePolicy()
+        let unpreparedToken = unprepared.token
+        let unpreparedResult = unprepared.resolveLockToggle(token: unpreparedToken, currentBindingID: syntheticBinding,
+                                                            now: start, statusWord: 1, statusAge: 0)
+        try expect(isNotSent(unpreparedResult) && unprepared.resolvedAction == nil,
+                   "status cannot resolve before connection preparation is claimed")
+
+        var wrongTokenRequest = togglePolicy()
+        try prepare(&wrongTokenRequest)
+        try expect(wrongTokenRequest.resolveLockToggle(token: UUID(), currentBindingID: syntheticBinding,
+                                                      now: start + 1, statusWord: 1, statusAge: 0) == nil,
+                   "wrong token cannot resolve")
+        try expect(wrongTokenRequest.result == nil && wrongTokenRequest.resolvedAction == nil,
+                   "wrong token leaves the toggle unresolved")
+
+        var wrongBinding = togglePolicy()
+        let wrongBindingToken = wrongBinding.token
+        try prepare(&wrongBinding)
+        let bindingResult = wrongBinding.resolveLockToggle(token: wrongBindingToken, currentBindingID: syntheticBinding + 1,
+                                                           now: start + 1, statusWord: 1, statusAge: 0)
+        try expect(isNotSent(bindingResult) && wrongBinding.resolvedAction == nil,
+                   "binding replacement rejects without selecting a direction")
+
+        var expired = togglePolicy()
+        let expiredToken = expired.token
+        try prepare(&expired)
+        let expiredResult = expired.resolveLockToggle(token: expiredToken, currentBindingID: syntheticBinding,
+                                                     now: start + 25, statusWord: 1, statusAge: 0)
+        try expect(isNotSent(expiredResult) && expired.resolvedAction == nil,
+                   "deadline rejects before a direction is selected")
+    }
+
+    try run("submitted toggle cancellation keeps the selected direction and unknown outcome") {
+        var request = togglePolicy()
+        let token = request.token
+        try prepare(&request)
+        _ = request.resolveLockToggle(token: token, currentBindingID: syntheticBinding,
+                                      now: start + 0.5, statusWord: 1, statusAge: 0)
+        try submit(&request, now: start + 1)
+        try expect(isUnknown(request.cancel(token: token)), "a cancelled submitted toggle may have reached the vehicle")
+        try expect(request.action == .lock, "unknown outcome still reports the command direction that was submitted")
+    }
+
+    let persistenceCases: [(String, VehicleActionRequest)] = [
+        ("unlock", .direct(.unlock)),
+        ("lock", .direct(.lock)),
+        ("trunk", .direct(.trunk)),
+        ("toggleLock", .toggleLock),
+        ("trunkOpen", .trunkControl(.open)),
+        ("trunkClose", .trunkControl(.close)),
+        ("trunkToggle", .trunkControl(.toggle))
+    ]
+    try run("persistence keys remain unique and round-trip without replay semantics") {
+        let keys = persistenceCases.map { $0.0 }
+        try expect(Set(keys).count == keys.count, "all persisted request labels are unique")
+        for (key, request) in persistenceCases {
+            try expect(request.persistenceKey == key, "request serializes to its display-only key")
+            try expect(VehicleActionRequest(persistenceKey: key) == request, "persisted request label round-trips")
+        }
+        for unknown in ["", "TRUNK", "openTrunk", "toggle", "togglelock", "trunk_open", " unlock"] {
+            try expect(VehicleActionRequest(persistenceKey: unknown) == nil, "unknown persistence label is rejected")
+        }
+    }
+
+    try run("trunk shortcut labels share only the original generic trunk command") {
+        let trunkRequests: [(VehicleTrunkRequestMode, String)] = [
+            (.open, "trunkOpen"), (.close, "trunkClose"), (.toggle, "trunkToggle")
+        ]
+        for (mode, key) in trunkRequests {
+            let request = VehicleActionRequest.trunkControl(mode)
+            try expect(request.fixedAction == .trunk, "trunk request resolves to the existing trunk action")
+            try expect(request.persistenceKey == key && request.title == mode.title,
+                       "trunk mode is preserved in labels and crash marker only")
+            let policy = requestPolicy(request)
+            try expect(policy.action == .trunk && policy.requestedAction == request,
+                       "generic trunk control is the only command any trunk label can authorize")
+            try expect(request.resultTitle(selectedAction: nil) == mode.resultTitle &&
+                       request.resultTitle(selectedAction: .trunk) == mode.resultTitle,
+                       "result label is stable whether or not an action is supplied")
+            if mode != .toggle {
+                try expect(mode.resultTitle.contains("切换指令"),
+                           "open/close labels disclose that the wire command is the shared toggle")
+            } else {
+                try expect(mode.resultTitle == "切换后备箱", "generic repeat shortcut is named as a toggle")
+            }
+        }
+        try expect(VehicleActionRequest.trunkControl(.open).persistenceKey !=
+                   VehicleActionRequest.trunkControl(.close).persistenceKey,
+                   "open and close crash markers stay distinct even though they send the same bytes")
+        try expect(VehicleActionRequest.direct(.trunk).persistenceKey !=
+                   VehicleActionRequest.trunkControl(.toggle).persistenceKey,
+                   "legacy generic trunk shortcut stays distinguishable from the new repeat label")
+    }
+
+    for (index, request) in [VehicleActionRequest.trunkControl(.open),
+                             .trunkControl(.close), .trunkControl(.toggle)].enumerated() {
+        try run("trunk request label \(index + 1) submits and acknowledges exactly once") {
+            var policy = requestPolicy(request)
+            let token = policy.token
+            try expect(!policy.markCommandSubmitted(token: token, currentBindingID: syntheticBinding, now: start),
+                       "trunk cannot submit before connection preparation")
+            try prepare(&policy)
+            try submit(&policy)
+            try expect(!policy.markCommandSubmitted(token: token, currentBindingID: syntheticBinding, now: start + 2),
+                       "trunk duplicate ready callback cannot send twice")
+            try expect(policy.finishAcknowledged(token: token, currentBindingID: syntheticBinding, now: start + 3) == .acknowledged,
+                       "trunk sharing the generic command still requires its matching reply")
+            try expect(policy.action == .trunk, "trunk direction label never appears as a distinct policy action")
+        }
+    }
+
+    try run("outcome preserves selected action separately from the displayed request label") {
+        let unresolved = BackgroundActionOutcome(result: .notSent("synthetic"), selectedAction: nil)
+        let resolved = BackgroundActionOutcome(result: .acknowledged, selectedAction: .unlock)
+        try expect(unresolved.selectedAction == nil && resolved.selectedAction == .unlock,
+                   "an outcome can distinguish an unresolved toggle from a selected direction")
+        try expect(VehicleActionRequest.toggleLock.resultTitle(selectedAction: unresolved.selectedAction) == "切换上锁",
+                   "unresolved toggle is not mislabeled as either direction")
+        try expect(VehicleActionRequest.toggleLock.resultTitle(selectedAction: resolved.selectedAction) == "开锁",
+                   "resolved toggle reports the direction chosen by policy")
     }
 
     print("PASS: \(scenarios) background-action production-policy scenarios, \(checks) assertions.")

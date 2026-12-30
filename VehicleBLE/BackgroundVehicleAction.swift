@@ -1,5 +1,26 @@
 import Foundation
 
+/// The toggle uses only the original app's low four status bits as a *reported*
+/// lock state. They are not an independent measurement of the physical locks.
+/// A missing, unmeasurable or 15-second-or-older report cannot choose a direction.
+enum VehicleLockToggleResolver {
+    static let maximumReportAge: TimeInterval = 15
+
+    static func action(statusWord: UInt32?, age: TimeInterval?) -> VehicleWidgetAction? {
+        guard let statusWord = statusWord, let age = age,
+              age.isFinite, age >= 0, age < maximumReportAge else { return nil }
+        // Low nibble zero: the report used by the original start gate says locked,
+        // so toggle by unlocking. Any nonzero low nibble says not locked, so lock.
+        return statusWord & 0x0f == 0 ? .unlock : .lock
+    }
+}
+
+/// `selectedAction` is nil for a toggle that stopped before choosing a direction.
+struct BackgroundActionOutcome: Equatable {
+    let result: BackgroundActionResult
+    let selectedAction: VehicleWidgetAction?
+}
+
 /// A protocol response is not proof that the physical vehicle action completed.
 enum BackgroundActionResult: Equatable {
     case acknowledged
@@ -62,20 +83,52 @@ struct BackgroundVehicleActionPolicy {
 
     let requestID: UUID
     let token: UUID
-    let action: VehicleWidgetAction
+    let requestedAction: VehicleActionRequest
     let bindingID: UInt64
     let deadline: TimeInterval
     private let startedAt: TimeInterval
     private let hasValidTiming: Bool
     private(set) var connectionAttemptStarted = false
     private(set) var commandSubmitted = false
+    private(set) var resolvedAction: VehicleWidgetAction?
     private(set) var result: BackgroundActionResult?
+
+    /// The one action permitted to be sent, or nil while a toggle is unresolved.
+    var action: VehicleWidgetAction? {
+        switch requestedAction {
+        case .direct(let action): return action
+        case .toggleLock: return resolvedAction
+        case .trunkControl: return .trunk
+        }
+    }
+
+    var isToggleLockRequest: Bool { requestedAction == .toggleLock }
 
     init(requestID: UUID, action: VehicleWidgetAction, bindingID: UInt64,
          now: TimeInterval, timeout: TimeInterval = 25) {
+        self.init(requestID: requestID, requestedAction: .direct(action), bindingID: bindingID,
+                  now: now, timeout: timeout)
+    }
+
+    /// A toggle request has no command action until `resolveLockToggle` accepts
+    /// one fresh status report. Merely creating or connecting cannot select a direction.
+    init(requestID: UUID, bindingID: UInt64, now: TimeInterval, timeout: TimeInterval = 25) {
+        self.init(requestID: requestID, requestedAction: .toggleLock, bindingID: bindingID,
+                  now: now, timeout: timeout)
+    }
+
+    /// Generic initializer used by the controller for all request variants.
+    init(requestID: UUID, request: VehicleActionRequest, bindingID: UInt64,
+         now: TimeInterval, timeout: TimeInterval = 25) {
+        self.init(requestID: requestID, requestedAction: request, bindingID: bindingID,
+                  now: now, timeout: timeout)
+    }
+
+    private init(requestID: UUID, requestedAction: VehicleActionRequest, bindingID: UInt64,
+                 now: TimeInterval, timeout: TimeInterval) {
         self.requestID = requestID
         token = UUID()
-        self.action = action
+        self.requestedAction = requestedAction
         self.bindingID = bindingID
         hasValidTiming = now.isFinite && now >= 0 && timeout.isFinite && timeout > 0
         startedAt = now.isFinite && now >= 0 ? now : 0
@@ -100,6 +153,32 @@ struct BackgroundVehicleActionPolicy {
         return nil
     }
 
+    /// Decides a toggle once and freezes the direction for this request. A fresh
+    /// report is required, even if the report arrived on an already-active session.
+    /// A duplicate report after a decision is ignored and cannot change the action.
+    /// An absent or stale report completes the request as not sent; it never guesses.
+    mutating func resolveLockToggle(token: UUID, currentBindingID: UInt64?,
+                                    now: TimeInterval, statusWord: UInt32?,
+                                    statusAge: TimeInterval?) -> BackgroundActionResult? {
+        guard isCurrent(token) else { return nil }
+        if let terminal = checkpoint(token: token, currentBindingID: currentBindingID, now: now) {
+            return terminal
+        }
+        guard isToggleLockRequest else {
+            return finishFailure(token: token, message: "本次请求不是切换上锁请求。")
+        }
+        guard !commandSubmitted, resolvedAction == nil else { return nil }
+        guard connectionAttemptStarted else {
+            return finishFailure(token: token, message: "车辆连接尚未准备，未判断上锁方向。")
+        }
+        guard let action = VehicleLockToggleResolver.action(statusWord: statusWord, age: statusAge) else {
+            return finishFailure(token: token,
+                message: "当前车辆锁状态未确认或已过期，未判断开锁或上锁方向。请打开 App 刷新车辆状态后再试。")
+        }
+        resolvedAction = action
+        return nil
+    }
+
     mutating func markConnectionAttemptStarted(token: UUID, currentBindingID: UInt64?,
                                                now: TimeInterval) -> Bool {
         guard isCurrent(token) else { return false }
@@ -116,8 +195,10 @@ struct BackgroundVehicleActionPolicy {
     mutating func markCommandSubmitted(token: UUID, currentBindingID: UInt64?,
                                       now: TimeInterval) -> Bool {
         guard isCurrent(token) else { return false }
+        let hasSelectedAction = !isToggleLockRequest || resolvedAction != nil
         guard checkpoint(token: token, currentBindingID: currentBindingID, now: now) == nil,
-              result == nil, connectionAttemptStarted, !commandSubmitted else { return false }
+              result == nil, connectionAttemptStarted, hasSelectedAction, action != nil,
+              !commandSubmitted else { return false }
         commandSubmitted = true
         return true
     }

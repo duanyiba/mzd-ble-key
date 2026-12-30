@@ -103,6 +103,17 @@ private struct VehicleShortcutView: View {
 }
 
 @main
+struct VehicleBLEWidgets: WidgetBundle {
+    @WidgetBundleBuilder
+    var body: some Widget {
+        VehicleBLEWidget()
+        if #available(iOS 18.0, *) {
+            VehicleLockToggleControl()
+            VehicleTrunkToggleControl()
+        }
+    }
+}
+
 struct VehicleBLEWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "VehicleBLEShortcuts", provider: VehicleShortcutProvider()) { entry in
@@ -111,5 +122,34 @@ struct VehicleBLEWidget: Widget {
         .configurationDisplayName("车辆后台操作")
         .description("点按开锁、上锁或后备箱，后台连接并执行一次；不打开 App，不再次确认。")
         .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+// Lock-screen controls are action buttons, not live state indicators. The lock
+// control consults a fresh reported status at execution time; the trunk control
+// sends the original single control command without guessing a physical state.
+@available(iOS 18.0, *)
+private struct VehicleLockToggleControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "VehicleBLEToggleLockControl") {
+            ControlWidgetButton(action: ToggleVehicleLockIntent()) {
+                Label("切换上锁", systemImage: "arrow.triangle.2.circlepath")
+            }
+        }
+        .displayName("切换上锁")
+        .description("按 15 秒内的车辆锁状态报告请求开锁或上锁；状态未确认时不发送。")
+    }
+}
+
+@available(iOS 18.0, *)
+private struct VehicleTrunkToggleControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "VehicleBLEToggleTrunkControl") {
+            ControlWidgetButton(action: ToggleVehicleTrunkIntent()) {
+                Label("切换后备箱", systemImage: "car.fill")
+            }
+        }
+        .displayName("切换后备箱")
+        .description("发送一次后备箱切换控制指令；方向由车辆当前状态决定，电动尾门才可自动关闭。")
     }
 }

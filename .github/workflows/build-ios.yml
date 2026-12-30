@@ -17,16 +17,25 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner label'
+        required: true
+        type: choice
+        options:
+          - macos-26
+          - macos-15-intel
+        default: macos-26
 
 permissions:
   contents: read
 
 jobs:
   build:
-    # The arm64 macos-15 pool can stall for over 15 minutes. The Intel image
-    # ships stable Xcode 26 and still runs the iPhone Air simulator UI tests.
-    runs-on: macos-15-intel
-    # Intel macOS software-emulates the arm64 iOS 26 simulator, about 2x slower.
+    # macOS 26 is GitHub's native arm64 pool and includes Xcode 26 with the
+    # iPhone Air simulator. Keep macos-15-intel as an explicit dispatch fallback
+    # because the older arm64 pool can stall before assigning a runner.
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 120
     defaults:
       run:

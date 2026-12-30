@@ -23,19 +23,22 @@ on:
         required: true
         type: choice
         options:
-          - macos-26
+          - macos-26-intel
           - macos-15-intel
-        default: macos-26
+          - macos-26
+        default: macos-26-intel
 
 permissions:
   contents: read
 
 jobs:
   build:
-    # macOS 26 is GitHub's native arm64 pool and includes Xcode 26 with the
-    # iPhone Air simulator. Keep macos-15-intel as an explicit dispatch fallback
-    # because the older arm64 pool can stall before assigning a runner.
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    # GitHub's hosted macos-26 (arm64) pool did not assign a runner within
+    # 15 minutes on 2026-12-30; GitHub cancelled the queued job. Default to the
+    # macOS 26 Intel image, which is a separate pool and still contains Xcode
+    # 26 with the iPhone Air simulator. Both fallbacks remain selectable via
+    # workflow_dispatch for diagnostics or when pool availability changes.
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 120
     defaults:
       run:

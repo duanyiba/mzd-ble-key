@@ -161,7 +161,7 @@ final class BindingImportUITests: XCTestCase {
             return
         }
         let icon = springboard.icons.matching(identifier: "蓝牙车钥匙").firstMatch
-        _ = icon.waitForExistence(timeout: 3)
+        _ = icon.waitForExistence(timeout: 10)
         for page in 1...3 {
             let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             screenshot.name = "Installed app Home screen page \(page)"
@@ -195,29 +195,62 @@ final class BindingImportUITests: XCTestCase {
         func button(_ labels: [String]) -> XCUIElement {
             springboard.buttons.matching(NSPredicate(format: "label IN %@", labels as NSArray)).firstMatch
         }
-        icon.press(forDuration: 1.5)
+        // The hosted Intel runners software-emulate the arm64 simulator. A
+        // single SpringBoard snapshot there can take seconds and occasionally
+        // answers kAXErrorServerNotFound before XCTest retries it, so every
+        // OS-owned control below gets a deadline sized for that runner.
+        func firstHittable(_ elements: [XCUIElement], timeout: TimeInterval) -> XCUIElement? {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                elements.contains { $0.exists && $0.isHittable }
+            }, object: nil)
+            guard XCTWaiter.wait(for: [ready], timeout: timeout) == .completed else { return nil }
+            return elements.first { $0.exists && $0.isHittable }
+        }
         let editHome = button(["Edit Home Screen", "编辑主屏幕"])
-        guard editHome.waitForExistence(timeout: 5) else { fail("Home-screen editing menu unavailable"); return }
-        editHome.tap()
         let edit = button(["Edit", "编辑"])
-        guard edit.waitForExistence(timeout: 5) else { fail("Home-screen Edit button unavailable"); return }
+        let done = button(["Done", "完成"])
+
+        // A long press normally opens the Home Screen context menu with
+        // "Edit Home Screen". On the slow Intel simulator SpringBoard can drop
+        // straight into jiggle mode instead, whose top bar shows "Edit" and
+        // "Done". Both are real editable states; accept either and retry the
+        // gesture once if neither appeared.
+        func enteredHomeScreenEditing(timeout: TimeInterval) -> Bool {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (editHome.exists && editHome.isHittable)
+                    || (edit.exists && edit.isHittable && done.exists && done.isHittable)
+            }, object: nil)
+            return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
+        }
+        icon.press(forDuration: 1.5)
+        if !enteredHomeScreenEditing(timeout: 45) {
+            recordWidgetUI(springboard, name: "Home-screen long press retry")
+            icon.press(forDuration: 1.2)
+            guard enteredHomeScreenEditing(timeout: 60) else {
+                fail("Home-screen editing menu unavailable"); return
+            }
+        }
+        if editHome.exists && editHome.isHittable { editHome.tap() }
+        guard firstHittable([edit], timeout: 90) != nil else {
+            fail("Home-screen Edit button unavailable"); return
+        }
         edit.tap()
         let addWidget = button(["Add Widget", "Add Widgets", "添加小组件"])
-        guard addWidget.waitForExistence(timeout: 5) else { fail("Add Widget menu unavailable"); return }
+        guard firstHittable([addWidget], timeout: 60) != nil else {
+            fail("Add Widget menu unavailable"); return
+        }
         addWidget.tap()
         let search = springboard.searchFields.firstMatch
-        guard search.waitForExistence(timeout: 10) else { fail("Widget gallery search unavailable"); return }
+        guard firstHittable([search], timeout: 60) != nil else {
+            fail("Widget gallery search unavailable"); return
+        }
         search.tap()
         search.typeText("蓝牙车钥匙")
         let name = NSPredicate(format: "label CONTAINS %@", "蓝牙车钥匙")
         let candidates = [springboard.buttons.matching(name).firstMatch,
                           springboard.cells.matching(name).firstMatch,
                           springboard.staticTexts.matching(name).firstMatch]
-        let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            candidates.contains { $0.exists && $0.isHittable }
-        }, object: nil)
-        guard XCTWaiter.wait(for: [available], timeout: 15) == .completed,
-              let result = candidates.first(where: { $0.exists && $0.isHittable }) else {
+        guard let result = firstHittable(candidates, timeout: 45) else {
             fail("VehicleBLE widget not located in gallery search")
             return
         }
@@ -231,12 +264,11 @@ final class BindingImportUITests: XCTestCase {
         }
         // iOS 26's gallery prefix includes a leading space for the plus symbol.
         let add = button(["Add Widget", " Add Widget", "添加小组件", " 添加小组件"])
-        guard add.waitForExistence(timeout: 5), add.isHittable else {
+        guard firstHittable([add], timeout: 60) != nil else {
             fail("Widget preview Add button unavailable"); return
         }
         add.tap()
-        let done = button(["Done", "完成"])
-        if done.waitForExistence(timeout: 5) { done.tap() }
+        if firstHittable([done], timeout: 30) != nil { done.tap() }
         recordWidgetUI(springboard, name: "Installed interactive vehicle widget")
 
         let app = XCUIApplication()
@@ -245,7 +277,7 @@ final class BindingImportUITests: XCTestCase {
             // reuse of the same process. Neither may bring its UI to the front.
             if index == 0 { app.terminate() }
             let control = springboard.buttons["background-widget-" + action]
-            guard control.waitForExistence(timeout: 10), control.isHittable else {
+            guard firstHittable([control], timeout: 30) != nil else {
                 fail("Interactive widget button missing: " + action); return
             }
             control.tap()
@@ -262,20 +294,24 @@ final class BindingImportUITests: XCTestCase {
             // Explicitly open only after checking the background execution. Read
             // the real persisted outcome, with no test-only launch flags/hooks.
             app.activate()
-            app.buttons["设置"].tap()
+            let settings = app.buttons["设置"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 30), "Settings tab must appear after background action")
+            settings.tap()
             let outcome = app.staticTexts["widget-background-last-result"]
             for _ in 0..<5 {
                 if outcome.exists && outcome.isHittable { break }
                 app.swipeUp()
             }
-            XCTAssertTrue(outcome.waitForExistence(timeout: 10))
+            XCTAssertTrue(outcome.waitForExistence(timeout: 30))
             let title = ["unlock": "开锁", "lock": "上锁", "trunk": "后备箱"][action]!
             XCTAssertTrue(outcome.label.contains(title), "Result must belong to tapped action")
             XCTAssertTrue(outcome.label.contains("未发送"), "No remembered vehicle/BLE on simulator must fail without sending")
             XCTAssertFalse(app.alerts["确认操作"].exists)
-            app.buttons["完成"].tap()
+            let close = app.buttons["完成"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            close.tap()
             XCUIDevice.shared.press(.home)
-            XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 10))
+            XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 30))
         }
     }
 

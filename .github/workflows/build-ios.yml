@@ -27,7 +27,7 @@ jobs:
     # ships stable Xcode 26 and still runs the iPhone Air simulator UI tests.
     runs-on: macos-15-intel
     # Intel macOS software-emulates the arm64 iOS 26 simulator, about 2x slower.
-    timeout-minutes: 60
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -65,14 +65,16 @@ jobs:
 
       - name: Test binding import and widget links on iPhone Air
         id: binding_ui_tests
-        # On macos-15-intel this step takes ~22 minutes: simulator boot/build plus
-        # a 6-7 minute UI run. The test itself was still progressing when killed.
-        timeout-minutes: 32
+        # On macos-15-intel the step needs ~19 minutes before the UI test even
+        # starts (simulator boot + build-for-testing) and the run itself is
+        # about 2x slower than on arm64. 32 minutes once killed the test while
+        # it was still making progress.
+        timeout-minutes: 60
         run: bash scripts/check-import-ui.sh
 
       - name: Capture iPhone Air first screen
         id: simulator_screenshot
-        timeout-minutes: 12
+        timeout-minutes: 25
         continue-on-error: true
         run: bash scripts/capture-simulator.sh
 

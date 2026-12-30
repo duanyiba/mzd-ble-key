@@ -40,7 +40,7 @@ gh workflow run build-ios.yml
 gh run watch
 ```
 
-GitHub 官方提供 `macos-15` runner。私有仓库运行会使用账号的 Actions 额度，超额可能计费；启动等待和可用 Xcode 版本由构建镜像决定，实际版本会写入构建信息。[GitHub runner 说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+GitHub Actions 使用官方 `macos-15-intel` runner，避开 `macos-15` arm64 池的长时间排队；该镜像包含稳定版 Xcode 26，可继续验证 iPhone Air 模拟器测试。私有仓库运行会使用账号的 Actions 额度，超额可能计费；实际 Xcode 版本会写入构建信息。[GitHub runner 说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
 ## 有 Mac 后：编译、签名和安装
 

@@ -23,7 +23,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # The arm64 macos-15 pool can stall for over 15 minutes. The Intel image
+    # ships stable Xcode 26 and still runs the iPhone Air simulator UI tests.
+    runs-on: macos-15-intel
     timeout-minutes: 40
     defaults:
       run:

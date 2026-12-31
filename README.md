@@ -1,6 +1,6 @@
 # 蓝牙车钥匙 · 本地控车工程
 
-0.2.8（build 10，本版纯策略测试已通过，但尚未在 Xcode 中完成 iOS 工程编译，也未做真机或实车验证）：后台快捷入口从 3 个增加到 7 个，新增 **切换上锁、打开后备箱、关闭后备箱、切换后备箱**。“切换上锁”只使用当前后台会话 15 秒以内收到的车辆状态报告：报告低四位为 0 时请求开锁，非 0 时请求上锁；没有报告或报告过期时报告“未发送”，不会猜方向。原协议只有一个后备箱控制指令 `83 00`，所以“打开后备箱 / 关闭后备箱 / 切换后备箱”发送的是同一条指令，结果文案会注明“发送切换指令”；只有车辆固件把该指令实现为状态切换时，连续运行同一个“切换后备箱”才会交替开关，关闭还要求车辆具备电动尾门。iOS 18 起可在锁屏或控制中心直接添加本 App 的“切换上锁”“切换后备箱”控制项（按钮，不是实时状态显示），其他入口仍通过系统“快捷指令”控件或 App 快捷指令使用。设置页通知按钮改为随系统权限显示对应文案：未决定时申请权限，已拒绝或已允许时跳转系统设置，回到前台时自动刷新；App 在前台时也会显示结果横幅。通知只用于反馈，权限开关不影响蓝牙控车是否执行。本版已完成仓库静态检查，并将纯逻辑核心放到 Linux Swift 6.2.4 编译运行；iOS 工程、模拟器和实车验证仍待进行，详见下文“0.2.8 的切换逻辑、锁屏入口与通知修复”。
+0.2.8（build 10，[GitHub Actions 构建 #33](https://github.com/duanyiba/mzd-ble-key/actions/runs/52866113638) 的 GitHub-hosted `macos-26`（arm64，runner `GitHub Actions 1000000469`）/ Xcode 26.6 全流程通过，已编译完整 iOS 工程、运行 iPhone Air 模拟器 UI 测试并生成未签名 IPA；[Release v0.2.8](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.8)。尚未做真机安装和实车验证）：后台快捷入口从 3 个增加到 7 个，新增 **切换上锁、打开后备箱、关闭后备箱、切换后备箱**。“切换上锁”只使用当前后台会话 15 秒以内收到的车辆状态报告：报告低四位为 0 时请求开锁，非 0 时请求上锁；没有报告或报告过期时报告“未发送”，不会猜方向。原协议只有一个后备箱控制指令 `83 00`，所以“打开后备箱 / 关闭后备箱 / 切换后备箱”发送的是同一条指令，结果文案会注明“发送切换指令”；只有车辆固件把该指令实现为状态切换时，连续运行同一个“切换后备箱”才会交替开关，关闭还要求车辆具备电动尾门。iOS 18 起可在锁屏或控制中心直接添加本 App 的“切换上锁”“切换后备箱”控制项（按钮，不是实时状态显示），其他入口仍通过系统“快捷指令”控件或 App 快捷指令使用。设置页通知按钮改为随系统权限显示对应文案：未决定时申请权限，已拒绝或已允许时跳转系统设置，回到前台时自动刷新；App 在前台时也会显示结果横幅。通知只用于反馈，权限开关不影响蓝牙控车是否执行。本版已在 GitHub Actions 通过协议编解码、绑定导入、连接策略、入口路由与后台策略测试，完成完整 iOS 工程 / 模拟器编译、iPhone Air 绑定导入与小组件链接 UI 测试及设备 IPA 打包；真机签名安装和实车验证仍待进行，详见下文及 Release 说明。
 
 0.2.7（build 9，历史版本）：桌面小组件改为点按后请求一次后台开锁、上锁或后备箱控制，不打开 App、不增加业务确认弹窗；新增三个 App 快捷指令，可通过系统“快捷指令”控件放到锁屏。首次使用须先在 App 内完成绑定和车辆鉴权，让 App 记住车辆。每个后台请求最多 25 秒，仅使用已有连接或记住的车辆直连，不扫描、不自动重试车辆操作；请求不排队，实际提交后至少冷却 2 秒。最近结果保存在本机，可自行开启结果通知。系统要求的面容 ID、触控 ID 或密码验证仍须完成。[云端检查 #16](https://github.com/duanyiba/mzd-ble-key/actions/runs/45040349834) 已全部通过，包括实际桌面中号小组件的后台入口 UI 测试；用户重签安装、锁屏入口和实车行为仍待验证。
 
@@ -30,7 +30,7 @@
 
 1. 在自己的 GitHub 账号建立私有仓库，把本工程的内容放在仓库根目录：`VehicleBLE.xcodeproj`、`VehicleBLE/`、`VehicleBLEWidget/`、`Tests/`、`scripts/`、`.github/`、`.gitattributes`、`.gitignore` 和本 README。注意包含以点开头的 `.github` 目录；不要把整个工作目录或车辆资料上传。
 2. 将工程提交到 `main` 分支后，在 **Actions → Build unsigned iOS app** 查看自动启动的构建。也可点 **Run workflow** 手动重跑；工作流必须位于仓库默认分支才会出现该入口。如果默认分支不是 `main`，请相应调整工作流的 `push.branches`。[GitHub 手动运行说明](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
-3. 等待各步骤成功后，在该运行页面的 **Artifacts** 下载 `VehicleBLE-unsigned-运行编号`。其中有 `VehicleBLE-unsigned.ipa`、SHA-256 校验文件及 Xcode/SDK 构建信息。产物保留 7 天，不发布 Release。
+3. 等待各步骤成功后，在该运行页面的 **Artifacts** 下载 `VehicleBLE-unsigned-运行编号`。其中有 `VehicleBLE-unsigned.ipa`、SHA-256 校验文件及 Xcode/SDK 构建信息。Actions 产物保留 7 天；0.2.8 的已核验 IPA 和校验文件已发布到 [GitHub Release v0.2.8](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.8)。
 4. 未签名 IPA 不能直接装进普通 iPhone。需要在自己的签名环境中完成签名和描述文件配置，再安装测试；下节给出 Mac/Xcode 路径。云端编译解决的是没有本地 Mac 的编译问题，签名仍是后续步骤。
 
 也可在已经建立并上传源码的仓库中使用 GitHub CLI 手动触发和查看进度：
@@ -40,7 +40,7 @@ gh workflow run build-ios.yml
 gh run watch
 ```
 
-GitHub Actions 使用官方 `macos-15-intel` runner，避开 `macos-15` arm64 池的长时间排队；该镜像包含稳定版 Xcode 26，可继续验证 iPhone Air 模拟器测试。私有仓库运行会使用账号的 Actions 额度，超额可能计费；实际 Xcode 版本会写入构建信息。[GitHub runner 说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+GitHub Actions workflow 默认使用官方 `macos-26-intel` runner；发布验证构建 #33 通过 `workflow_dispatch` 选择 GitHub-hosted `macos-26`（arm64 原生模拟器），在 `GitHub Actions 1000000469`、Xcode 26.6 / Build version 17F113 上整个工作流全部通过并包含 iPhone Air 模拟器 UI 测试。`workflow_dispatch` 仍可选择 `macos-26-intel` 或 `macos-15-intel` 作为备用；本版前几轮 Intel 软件模拟器曾出现 SpringBoard 辅助功能服务失联或崩溃重启，录屏抽帧确认小组件菜单实际已显示，因此只调整 UI 测试以兼容 iOS 26 编辑模式，未弱化持久化、后台入口或未发送断言。工作流保留 120 分钟总超时和 UI 步骤 60 分钟超时。私有仓库运行会使用账号 Actions 额度，超额可能计费；实际 Xcode / SDK 版本写入构建信息。[GitHub runner 说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
 ## 有 Mac 后：编译、签名和安装
 
@@ -125,7 +125,7 @@ App 仅提取蓝牙密钥、设备标识和可选车辆角色，持久化到此 
 
 **通知开关**：原设置页只有一个按钮，既不随从系统设置返回而刷新权限，也在已拒绝后再次调用授权申请（iOS 不会再次弹窗），且 App 在前台时未设置通知代理，结果横幅不显示，看起来像开关无效。本版改为：按钮文案和说明跟随系统权限状态；未决定时申请授权，已拒绝 / 已允许时打开系统设置；回到前台自动刷新；按要求把通知代理指向 AppDelegate 以在前台显示横幅。结果通知只做反馈，不带操作按钮，也不会触发第二次控车。
 
-**本版验证状态**：改动已通过 `git diff --check`、plist XML 解析、版本号和关键符号静态检查。纯 Foundation 的后台策略测试在 Linux x86-64 Swift 6.2.4（Compiler Explorer 公共编译执行服务）中编译运行通过：59 个场景、323 条断言；原小组件 URL 路由测试为 79 条断言。测试覆盖“切换上锁”的新鲜度与方向决策、冻结和不重发、三种后备箱入口共用同一条指令的策略，以及持久化标签兼容；它们不代表 Core Bluetooth、AppIntents、WidgetKit 等 iOS 框架、模拟器或真机已编译。当前环境没有 Xcode，尚未完成 iOS 工程构建、模拟器运行和实车验证。请把改动同步到自己的仓库推送 `main`，用 GitHub Actions 的 macOS 构建和下述实车步骤确认后再依赖；云端 0.2.7（#16）的通过记录只覆盖 0.2.7 的代码。
+**本版验证状态**：GitHub Actions [构建 #33](https://github.com/duanyiba/mzd-ble-key/actions/runs/52866113638) 在 GitHub-hosted `macos-26`（arm64，runner `GitHub Actions 1000000469`）上**整个工作流成功，全部步骤通过**：协议编解码、绑定导入、前台自动连接、小组件路由、后台动作策略各步骤通过；后台策略为 59 个场景、323 条断言，组件路由为 79 条断言。Xcode 26.6 / Build version 17F113 / iOS SDK: 26.5 完成 Release 设备与 iOS 模拟器构建，并通过 iPhone Air 上的绑定导入、组件入口及后台调度 UI 测试，随后生成未签名 IPA 且 `unzip -tq` 完整性检查通过。发布资产已独立核验 `SHA256SUMS.txt`、IPA ZIP CRC、`Payload/VehicleBLE.app/Info.plist` 的版本 `0.2.8`（build 10）和 SHA-256：`0ae664eab665dc4c73dffc1b5b665578965399ffe340abfcf41fd109fb6ce7b7`。详情见 [Release v0.2.8](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.8) 与 [构建 #33](https://github.com/duanyiba/mzd-ble-key/actions/runs/52866113638)。**尚未实车验证**：CI 的蓝牙状态与后台路径使用受控测试或模拟环境，不能替代真实门锁、实体尾门、车辆固件、真机锁屏控件或通知横幅验证；请按下列实车步骤确认，云端 0.2.7（#16）的通过记录只覆盖旧版。
 
 实车建议至少确认：① 已锁车状态下运行“切换上锁”，结果应为“开锁：…”并核对车辆是否开锁；② 未锁状态再运行一次，结果应为“上锁：…”；③ 连续运行同一个“切换后备箱”两次，核对车辆是否交替开合，以及不带电动尾门的车关闭是否有效；④ 状态报告缺失 / 超过 15 秒时是否提示未发送；⑤ 被拒绝通知后按钮是否显示跳转系统设置，授权后从设置返回是否刷新，前台执行时是否出现横幅。
 

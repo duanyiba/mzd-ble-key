@@ -174,7 +174,7 @@ private struct VehicleLockScreenDoorLockView: View {
             Circle()
                 .strokeBorder(Color.primary.opacity(0.30), lineWidth: 1)
             Button(intent: ToggleVehicleLockIntent()) {
-                Image(systemName: "car.side.front.open.fill")
+                Image(systemName: "steeringwheel")
                     .font(.system(size: 23, weight: .semibold))
                     .symbolRenderingMode(.hierarchical)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

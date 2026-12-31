@@ -1,5 +1,7 @@
 # 蓝牙车钥匙 · 本地控车工程
 
+0.2.11（build 13，[GitHub Actions 构建 #36](https://github.com/duanyiba/mzd-ble-key/actions/runs/52911189899) 的 GitHub-hosted `macos-26`（arm64，runner `GitHub Actions 1000000473`）/ Xcode 26.6 全流程通过，已编译完整 iOS 工程、运行 iPhone Air 模拟器 UI 测试并生成未签名 IPA；[Release v0.2.11](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.11)。尚未做真机安装和实车验证）：修复 0.2.10 两个单图标圆形锁屏小组件在部分 iOS 版本上只显示图标、没有圆形背景的问题——现在以 `AccessoryWidgetBackground()` 加细圆环显示系统圆形底板；门锁图标改为打开的车门 `car.side.front.open.fill`，尾门图标改为打开的车尾 `car.side.rear.open.fill`；原矩形双按钮“车辆锁屏操作”保持不变。
+
 0.2.10（build 12，[GitHub Actions 构建 #35](https://github.com/duanyiba/mzd-ble-key/actions/runs/52901045292) 的 GitHub-hosted `macos-26`（arm64，runner `GitHub Actions 1000000472`）/ Xcode 26.6 全流程通过，已编译完整 iOS 工程、运行 iPhone Air 模拟器 UI 测试并生成未签名 IPA；[Release v0.2.10](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.10)。尚未做真机安装和实车验证）：在保留 0.2.9 矩形双按钮“车辆锁屏操作”的基础上，新增两个可分别添加的单个圆形锁屏小组件 **门锁**（WidgetKit `.accessoryCircular`，只显示 `lock.fill` 门锁图标）和 **尾门**（`.accessoryCircular`，只显示 `car.fill` 图标）；两者分别调用 **切换上锁** 与 **切换后备箱** 后台动作，不显示实时车辆状态。添加路径：长按锁定屏幕 → 自定义 → 锁定屏幕 → 小组件栏位“＋”→ 蓝牙车钥匙 → 分别选择“门锁”“尾门”或原有“车辆锁屏操作”。
 
 0.2.9（build 11，[GitHub Actions 构建 #34](https://github.com/duanyiba/mzd-ble-key/actions/runs/52894582167) 的 GitHub-hosted `macos-26`（arm64，runner `GitHub Actions 1000000471`）/ Xcode 26.6 全流程通过，已编译完整 iOS 工程、运行 iPhone Air 模拟器 UI 测试并生成未签名 IPA；[Release v0.2.9](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.9)。尚未做真机安装和实车验证）：新增可直接放在锁定屏幕的矩形小组件 **车辆锁屏操作**（WidgetKit `.accessoryRectangular`），同一个小组件内提供 **切换上锁** 和 **切换后备箱** 两个可点按按钮；它们复用现有后台动作策略，只显示固定操作按钮，不显示实时车辆状态。iOS 18 及以上原有的两个独立锁屏 / 控制中心控制项，以及七个快捷指令均保留。锁屏小组件需要手动添加：长按锁定屏幕 → 自定义 → 锁定屏幕 → 小组件栏位“＋”→ 蓝牙车钥匙 → 车辆锁屏操作。
@@ -92,7 +94,7 @@ App 仅提取蓝牙密钥、设备标识和可选车辆角色，持久化到此 
 
 ## 桌面小组件、快捷指令与锁屏
 
-本版后台操作入口按安装包实际生成的 App Intent 元数据要求 iOS 17.2 或更高版本；0.2.9 的锁屏矩形小组件和 0.2.10 的两个锁屏圆形小组件同样属于后台操作入口。iOS 18 及以上还可使用本 App 的独立控制项，锁屏底部的系统“快捷指令”控件需要 iOS 18 或更高版本。主 App 仍支持 iOS 16，后台入口已在 iOS 26.2 模拟器测试，其他系统版本未逐一验证。先打开 App，导入绑定、允许蓝牙，并在车旁至少成功连接和鉴权一次。更换或移除绑定后需重新完成这一步。未记住当前车辆时，后台请求会报告未发送，不会自行扫描寻找车辆。
+本版后台操作入口按安装包实际生成的 App Intent 元数据要求 iOS 17.2 或更高版本；0.2.9 的锁屏矩形小组件和 0.2.10 新增、0.2.11 修复的锁屏圆形小组件同样属于后台操作入口。iOS 18 及以上还可使用本 App 的独立控制项，锁屏底部的系统“快捷指令”控件需要 iOS 18 或更高版本。主 App 仍支持 iOS 16，后台入口已在 iOS 26.2 模拟器测试，其他系统版本未逐一验证。先打开 App，导入绑定、允许蓝牙，并在车旁至少成功连接和鉴权一次。更换或移除绑定后需重新完成这一步。未记住当前车辆时，后台请求会报告未发送，不会自行扫描寻找车辆。
 
 添加桌面小组件：长按主屏幕空白处，进入编辑并选择添加小组件，找到 **蓝牙车钥匙 → 车辆后台操作**，选择小号或中号后添加。两个尺寸均有 **开锁、上锁、后备箱控制**，每次点按请求一次后台操作。[Apple 添加小组件说明](https://support.apple.com/zh-cn/118610)
 
@@ -102,8 +104,8 @@ App 仅提取蓝牙密钥、设备标识和可选车辆角色，持久化到此 
 
 添加到锁屏（四种方式，按系统版本和需要选择）：
 
-- **锁屏圆形小组件（0.2.10 新增，单个图标）**：长按锁定屏幕，进入 **自定义 → 锁定屏幕**；在小组件栏位点 **＋**，选择“蓝牙车钥匙”的 **门锁** 或 **尾门** 圆形小组件，再点 **完成**。两者各只有一个图标和一个 `Button(intent:)`，分别是门锁（切换上锁）与尾门（切换后备箱）；均为固定操作按钮，不显示实时状态，也不会自动修改你的锁屏布局，需要手动添加。
-- **锁屏矩形小组件（0.2.9 起，保留的双按钮版本）**：同一入口选择“蓝牙车钥匙”的 **车辆锁屏操作**，同屏显示 **切换上锁** 和 **切换后备箱**。0.2.10 未移除或改动该组件；如果系统仍缓存旧版，可移除后重新添加。
+- **锁屏圆形小组件（0.2.10 新增、0.2.11 修复圆形底板与图标，单个图标）**：长按锁定屏幕，进入 **自定义 → 锁定屏幕**；在小组件栏位点 **＋**，选择“蓝牙车钥匙”的 **门锁** 或 **尾门** 圆形小组件，再点 **完成**。两者各只有一个图标和一个 `Button(intent:)`：门锁为打开的车门 `car.side.front.open.fill`（切换上锁），尾门为打开的车尾 `car.side.rear.open.fill`（切换后备箱）；0.2.11 起带 `AccessoryWidgetBackground()` 圆形底板和细圆环；均为固定操作按钮，不显示实时状态，也不会自动修改你的锁屏布局，需要手动添加。覆盖安装后如果仍显示旧图标或没有圆圈，请把旧组件移除后重新添加。
+- **锁屏矩形小组件（0.2.9 起，保留的双按钮版本）**：同一入口选择“蓝牙车钥匙”的 **车辆锁屏操作**，同屏显示 **切换上锁** 和 **切换后备箱**。0.2.10 和 0.2.11 均未移除或改动该组件；如果系统仍缓存旧版，可移除后重新添加。
 - **iOS 18 及以上，直接添加本 App 控件**：长按锁定屏幕，进入 **自定义 → 锁定屏幕**；移除底部一个现有控件，点 **＋**，在控件库中选择“蓝牙车钥匙”的 **切换上锁** 或 **切换后备箱**，再点 **完成**。这两个是点按即发送一次请求的按钮，不会显示实时门锁或尾门状态，也不代表自动把控件加到了你的锁屏，需要手动添加。控制中心同样可按系统步骤添加这两个控制项。
 - **通过系统“快捷指令”控件（可选用七项中的任意一项）**：先在“快捷指令”App 保存好快捷指令，再长按锁定屏幕，进入 **自定义 → 锁定屏幕**；移除底部一个现有控件，点 **＋**，选系统的 **快捷指令** 控件，点它并选择刚保存的快捷指令，最后点 **完成**。底部两个位置可分别配置不同操作；具体名称随 iOS 版本变化。
 
@@ -119,7 +121,9 @@ App 仅提取蓝牙密钥、设备标识和可选车辆角色，持久化到此 
 
 旧 URL 导航入口继续接受 `vehicleble://widget/panel`、`/unlock`、`/lock`、`/trunk` 四条完整固定地址；它们打开 App 并等待用户确认，不直接发送车辆指令。其他操作、参数或地址形式会被忽略。0.2.7 的新桌面小组件和 App 快捷指令使用上述后台流程。
 
-## 0.2.10 单个圆形锁屏小组件、0.2.9 矩形小组件与 0.2.8 的切换逻辑、通知修复
+## 0.2.11 圆形底板与打开式图标修复、0.2.10 单个圆形锁屏小组件、0.2.9 矩形小组件与 0.2.8 的切换逻辑、通知修复
+
+**0.2.11 圆形底板与图标修复**：0.2.10 的两个单图标圆形锁屏小组件在部分 iOS 版本上只显示图标、没有圆圈。本版改为 WidgetKit 官方推荐结构：`ZStack` 最底层放 `AccessoryWidgetBackground()`，其上叠加 `Circle().strokeBorder(Color.primary.opacity(0.30), lineWidth: 1)` 细圆环，再放 `Button(intent:)`；`.containerBackground(for: .widget)` 只返回 `Color.clear`，不再把 `AccessoryWidgetBackground()` 单独放进 `containerBackground`。门锁图标由 `lock.fill` 换成打开的车门 `car.side.front.open.fill`，尾门图标由 `car.fill` 换成打开的车尾 `car.side.rear.open.fill`（SF Symbols 4.1，iOS 16.1 起可用，满足当前小组件最低系统要求）。两个组件的 Widget kind、显示名“门锁 / 尾门”、`ToggleVehicleLockIntent` / `ToggleVehicleTrunkIntent` 与无障碍标识均未改变；原矩形双按钮 `VehicleBLELockScreenToggles` 的 kind、按钮标识和图标（`arrow.triangle.2.circlepath`、`car.fill`）保持原样。
 
 **0.2.10 单图标锁屏小组件**：新增两个独立 `StaticConfiguration`：`VehicleBLELockScreenLock`（显示名“门锁”）和 `VehicleBLELockScreenTrunk`（显示名“尾门”），均为 WidgetKit `.accessoryCircular` 单个圆形小组件，各有一个 `Button(intent:)` 和一个图标。门锁按钮调用已有 `ToggleVehicleLockIntent`，尾门按钮调用已有 `ToggleVehicleTrunkIntent`；两个按钮都只显示单个图标，不读取或展示实时车辆状态，不扫描车辆、不重试，也不由扩展直接访问蓝牙或密钥。原 0.2.9 的 `VehicleBLELockScreenToggles` 矩形双按钮小组件保持不变，两个新组件与它并列出现在小组件列表中。
 
@@ -131,15 +135,15 @@ App 仅提取蓝牙密钥、设备标识和可选车辆角色，持久化到此 
 
 **打开 / 关闭 / 切换后备箱**：已还原的原 App 指令里，后备箱只有一条通用控制指令 `83 00`，没有独立的打开、关闭操作码，也没有已证实的后备箱开合状态位。因此 `打开后备箱`、`关闭后备箱`、`切换后备箱` 三个快捷指令和旧的后备箱入口发送的是同一条指令，结果文案对打开 / 关闭会标注“（发送切换指令）”。一个“切换后备箱”快捷指令可以反复运行：只有车辆固件把这条通用指令实现为按当前尾门状态切换时，连续运行才会交替打开、关闭；是否自动关闭取决于车辆是否有电动尾门，App 无法验证结果。
 
-**锁屏入口**：App 无法自动往用户锁屏上添加控件。0.2.10 起，除了 0.2.9 保留的矩形双按钮小组件“车辆锁屏操作”，App 还提供两个独立的单个圆形锁屏小组件：**门锁**（一个门锁图标，切换上锁）与 **尾门**（一个尾门图标，切换后备箱）；iOS 18 及以上还可在控件库分别添加这两个直接控制项（`ControlWidgetButton`），两者都仅在点按时发送一次请求，不显示实时状态。其他五个操作，或不到 iOS 17.2 的环境，仍用系统“快捷指令”控件绑定自己保存的快捷指令。锁屏小组件、控制项和快捷指令仍受系统身份验证要求约束，不能绕过面容 ID、触控 ID 或密码。
+**锁屏入口**：App 无法自动往用户锁屏上添加控件。0.2.10 起，除了 0.2.9 保留的矩形双按钮小组件“车辆锁屏操作”，App 还提供两个独立的单个圆形锁屏小组件：**门锁**（系统圆形底板 + 细圆环 + 打开的车门图标，切换上锁）与 **尾门**（系统圆形底板 + 细圆环 + 打开的车尾图标，切换后备箱）；iOS 18 及以上还可在控件库分别添加这两个直接控制项（`ControlWidgetButton`），两者都仅在点按时发送一次请求，不显示实时状态。其他五个操作，或不到 iOS 17.2 的环境，仍用系统“快捷指令”控件绑定自己保存的快捷指令。锁屏小组件、控制项和快捷指令仍受系统身份验证要求约束，不能绕过面容 ID、触控 ID 或密码。
 
 **通知开关**：原设置页只有一个按钮，既不随从系统设置返回而刷新权限，也在已拒绝后再次调用授权申请（iOS 不会再次弹窗），且 App 在前台时未设置通知代理，结果横幅不显示，看起来像开关无效。本版改为：按钮文案和说明跟随系统权限状态；未决定时申请授权，已拒绝 / 已允许时打开系统设置；回到前台自动刷新；按要求把通知代理指向 AppDelegate 以在前台显示横幅。结果通知只做反馈，不带操作按钮，也不会触发第二次控车。
 
 ### 本版验证状态
 
-GitHub Actions [构建 #35](https://github.com/duanyiba/mzd-ble-key/actions/runs/52901045292) 在 GitHub-hosted `macos-26`（arm64，runner `GitHub Actions 1000000472`）上**整个工作流成功，全部步骤通过**：协议编解码、绑定导入、前台自动连接、小组件路由、后台动作策略各步骤通过；Xcode 26.6 / Build version 17F113 / iOS SDK: 26.5 完成 Release 设备与 iOS 模拟器构建，并通过 iPhone Air 上的绑定导入、组件入口及后台调度 UI 测试，随后生成未签名 IPA 且 `unzip -tq` 完整性检查通过。发布资产已独立核验 `SHA256SUMS.txt`、IPA ZIP CRC、`Payload/VehicleBLE.app/Info.plist` 与 `Payload/VehicleBLE.app/PlugIns/VehicleBLEWidget.appex/Info.plist` 的版本 `0.2.10`（build 12），并核对扩展二进制同时包含原矩形小组件 `VehicleBLELockScreenToggles` 及两个新圆形小组件 `VehicleBLELockScreenLock`、`VehicleBLELockScreenTrunk` 的 kind 与按钮标识；`VehicleBLE-unsigned.ipa` 的 SHA-256 为 `1aafc40c5def04b4f7b2320434429eeccc5ce10519d7a555d19c42d5640fd1e9`（554200 字节）。详情见 [Release v0.2.10](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.10) 与 [构建 #35](https://github.com/duanyiba/mzd-ble-key/actions/runs/52901045292)。上一版 0.2.9 的验证记录保留在 [Release v0.2.9](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.9)。**尚未实车验证**：CI 的蓝牙状态与后台路径使用受控测试或模拟环境，不能替代真实门锁、实体尾门、车辆固件、真机锁屏小组件或通知横幅验证；请在真机上分别手动添加“门锁”和“尾门”并点按核对行为，同时确认原“车辆锁屏操作”仍显示两个按钮。
+GitHub Actions [构建 #36](https://github.com/duanyiba/mzd-ble-key/actions/runs/52911189899) 在 GitHub-hosted `macos-26`（arm64，runner `GitHub Actions 1000000473`）上**整个工作流成功，全部步骤通过**：协议编解码、绑定导入、前台自动连接、小组件路由、后台动作策略各步骤通过；Xcode 26.6 / Build version 17F113 / iOS SDK: 26.5 完成 Release 设备与 iOS 模拟器构建，并通过 iPhone Air 上的绑定导入、组件入口及后台调度 UI 测试，随后生成未签名 IPA 且 `unzip -tq` 完整性检查通过。发布资产已独立核验 `SHA256SUMS.txt`、IPA ZIP CRC、`Payload/VehicleBLE.app/Info.plist` 与 `Payload/VehicleBLE.app/PlugIns/VehicleBLEWidget.appex/Info.plist` 的版本 `0.2.11`（build 13），核对源码与扩展二进制包含原矩形小组件 `VehicleBLELockScreenToggles`、两个圆形小组件 `VehicleBLELockScreenLock`、`VehicleBLELockScreenTrunk` 的 kind 与按钮标识，以及新图标名称 `car.side.front.open.fill`、`car.side.rear.open.fill`；`VehicleBLE-unsigned.ipa` 的 SHA-256 为 `8de0fa91bbe8005b8d1d3cff10e125520160f73ed0c7fb933d8b7e408d34253e`（556049 字节）。详情见 [Release v0.2.11](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.11) 与 [构建 #36](https://github.com/duanyiba/mzd-ble-key/actions/runs/52911189899)。上一版 0.2.10 的验证记录保留在 [Release v0.2.10](https://github.com/duanyiba/mzd-ble-key/releases/tag/v0.2.10)。**尚未实车验证**：CI 的蓝牙状态与后台路径使用受控测试或模拟环境，不能替代真实门锁、实体尾门、车辆固件、真机锁屏小组件或通知横幅验证；请在真机上分别手动添加“门锁”和“尾门”，确认圆形底板、细圆环与打开式图标正常显示并点按核对行为，同时确认原“车辆锁屏操作”仍显示两个按钮。
 
-实车建议至少确认：① 已锁车状态下运行“切换上锁”或点按“门锁”，结果应为“开锁：…”并核对车辆是否开锁；未锁状态再运行一次，结果应为“上锁：…”；② 连续运行或点按同一个“切换后备箱 / 尾门”两次，核对车辆是否交替开合，以及不带电动尾门的车关闭是否有效；③ 状态报告缺失 / 超过 15 秒时是否提示未发送；④ 被拒绝通知后按钮是否显示跳转系统设置，授权后从设置返回是否刷新，前台执行时是否出现横幅；⑤ 真机锁屏分别添加“门锁”和“尾门”圆形小组件，确认每个只显示一个图标、不会自动打开主 App，并点按核对系统身份验证及本机“最近结果”；⑥ 同时确认原“车辆锁屏操作”矩形小组件仍并列显示“切换上锁”和“切换后备箱”。
+实车建议至少确认：① 真机锁屏分别添加“门锁”和“尾门”圆形小组件，确认每个都显示系统圆形底板 + 细圆环 + 单个图标（打开的车门 / 打开的车尾），不会自动打开主 App，并点按核对系统身份验证及本机“最近结果”；② 同时确认原“车辆锁屏操作”矩形小组件仍并列显示“切换上锁”和“切换后备箱”，图标保持 `arrow.triangle.2.circlepath` 与 `car.fill`；③ 已锁车状态下运行“切换上锁”或点按“门锁”，结果应为“开锁：…”并核对车辆是否开锁；未锁状态再运行一次，结果应为“上锁：…”；④ 连续运行或点按同一个“切换后备箱 / 尾门”两次，核对车辆是否交替开合，以及不带电动尾门的车关闭是否有效；⑤ 状态报告缺失 / 超过 15 秒时是否提示未发送；⑥ 被拒绝通知后按钮是否显示跳转系统设置，授权后从设置返回是否刷新，前台执行时是否出现横幅。
 
 ## 新增控制与清晰状态
 

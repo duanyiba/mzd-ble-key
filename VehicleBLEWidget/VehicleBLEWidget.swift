@@ -166,17 +166,25 @@ private struct VehicleLockScreenDoorLockView: View {
     let entry: VehicleLockScreenEntry
 
     var body: some View {
-        Button(intent: ToggleVehicleLockIntent()) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 23, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ZStack {
+            // AccessoryWidgetBackground must sit in the ZStack behind the glyph.
+            // Passing it only to containerBackground leaves the glyph without the
+            // standard circular Lock Screen backing on affected iOS versions.
+            AccessoryWidgetBackground()
+            Circle()
+                .strokeBorder(Color.primary.opacity(0.30), lineWidth: 1)
+            Button(intent: ToggleVehicleLockIntent()) {
+                Image(systemName: "car.side.front.open.fill")
+                    .font(.system(size: 23, weight: .semibold))
+                    .symbolRenderingMode(.hierarchical)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lock-screen-widget-single-lock")
+            .accessibilityLabel("门锁")
+            .accessibilityHint("按 15 秒内的车辆状态报告请求开锁或上锁；状态未确认时不发送")
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("lock-screen-widget-single-lock")
-        .accessibilityLabel("门锁")
-        .accessibilityHint("按 15 秒内的车辆状态报告请求开锁或上锁；状态未确认时不发送")
-        .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+        .containerBackground(for: .widget) { Color.clear }
     }
 }
 
@@ -184,17 +192,22 @@ private struct VehicleLockScreenTailgateView: View {
     let entry: VehicleLockScreenEntry
 
     var body: some View {
-        Button(intent: ToggleVehicleTrunkIntent()) {
-            Image(systemName: "car.fill")
-                .font(.system(size: 23, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ZStack {
+            AccessoryWidgetBackground()
+            Circle()
+                .strokeBorder(Color.primary.opacity(0.30), lineWidth: 1)
+            Button(intent: ToggleVehicleTrunkIntent()) {
+                Image(systemName: "car.side.rear.open.fill")
+                    .font(.system(size: 23, weight: .semibold))
+                    .symbolRenderingMode(.hierarchical)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lock-screen-widget-single-trunk")
+            .accessibilityLabel("尾门")
+            .accessibilityHint("发送一次后备箱切换控制指令；实际开合由车辆当前状态决定")
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("lock-screen-widget-single-trunk")
-        .accessibilityLabel("尾门")
-        .accessibilityHint("发送一次后备箱切换控制指令；实际开合由车辆当前状态决定")
-        .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+        .containerBackground(for: .widget) { Color.clear }
     }
 }
 

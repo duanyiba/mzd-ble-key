@@ -162,12 +162,50 @@ private struct VehicleLockScreenToggleView: View {
     }
 }
 
+private struct VehicleLockScreenDoorLockView: View {
+    let entry: VehicleLockScreenEntry
+
+    var body: some View {
+        Button(intent: ToggleVehicleLockIntent()) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 23, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("lock-screen-widget-single-lock")
+        .accessibilityLabel("门锁")
+        .accessibilityHint("按 15 秒内的车辆状态报告请求开锁或上锁；状态未确认时不发送")
+        .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+    }
+}
+
+private struct VehicleLockScreenTailgateView: View {
+    let entry: VehicleLockScreenEntry
+
+    var body: some View {
+        Button(intent: ToggleVehicleTrunkIntent()) {
+            Image(systemName: "car.fill")
+                .font(.system(size: 23, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("lock-screen-widget-single-trunk")
+        .accessibilityLabel("尾门")
+        .accessibilityHint("发送一次后备箱切换控制指令；实际开合由车辆当前状态决定")
+        .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+    }
+}
+
 @main
 struct VehicleBLEWidgets: WidgetBundle {
     @WidgetBundleBuilder
     var body: some Widget {
         VehicleBLEWidget()
         VehicleLockScreenToggleWidget()
+        VehicleLockScreenDoorLockWidget()
+        VehicleLockScreenTailgateWidget()
         if #available(iOS 18.0, *) {
             VehicleLockToggleControl()
             VehicleTrunkToggleControl()
@@ -194,6 +232,28 @@ struct VehicleLockScreenToggleWidget: Widget {
         .configurationDisplayName("车辆锁屏操作")
         .description("在锁屏直接点按“切换上锁”或“切换后备箱”，后台连接并执行一次；不显示实时状态。")
         .supportedFamilies([.accessoryRectangular])
+    }
+}
+
+struct VehicleLockScreenDoorLockWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "VehicleBLELockScreenLock", provider: VehicleLockScreenProvider()) { entry in
+            VehicleLockScreenDoorLockView(entry: entry)
+        }
+        .configurationDisplayName("门锁")
+        .description("在锁屏点按单个门锁图标切换上锁；按 15 秒内的车辆状态报告选择方向，不显示实时状态。")
+        .supportedFamilies([.accessoryCircular])
+    }
+}
+
+struct VehicleLockScreenTailgateWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "VehicleBLELockScreenTrunk", provider: VehicleLockScreenProvider()) { entry in
+            VehicleLockScreenTailgateView(entry: entry)
+        }
+        .configurationDisplayName("尾门")
+        .description("在锁屏点按单个尾门图标切换后备箱；发送一次后备箱切换指令，不显示实时状态。")
+        .supportedFamilies([.accessoryCircular])
     }
 }
 

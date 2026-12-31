@@ -102,11 +102,72 @@ private struct VehicleShortcutView: View {
     }
 }
 
+private struct VehicleLockScreenEntry: TimelineEntry {
+    let date: Date
+}
+
+private struct VehicleLockScreenProvider: TimelineProvider {
+    func placeholder(in context: Context) -> VehicleLockScreenEntry {
+        VehicleLockScreenEntry(date: Date())
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (VehicleLockScreenEntry) -> Void) {
+        completion(VehicleLockScreenEntry(date: Date()))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<VehicleLockScreenEntry>) -> Void) {
+        // Static actions do not read Bluetooth state, bindings or command results.
+        completion(Timeline(entries: [VehicleLockScreenEntry(date: Date())], policy: .never))
+    }
+}
+
+private struct VehicleLockScreenToggleView: View {
+    let entry: VehicleLockScreenEntry
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(intent: ToggleVehicleLockIntent()) {
+                toggleLabel("切换上锁", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lock-screen-widget-toggle-lock")
+            .accessibilityLabel("切换上锁")
+            .accessibilityHint("按 15 秒内的车辆状态报告请求开锁或上锁；状态未确认时不发送")
+
+            Button(intent: ToggleVehicleTrunkIntent()) {
+                toggleLabel("切换后备箱", systemImage: "car.fill")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lock-screen-widget-toggle-trunk")
+            .accessibilityLabel("切换后备箱")
+            .accessibilityHint("发送一次后备箱切换控制指令；实际开合由车辆当前状态决定")
+        }
+        .containerBackground(for: .widget) { Color.clear }
+    }
+
+    private func toggleLabel(_ title: String, systemImage: String) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: systemImage)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(height: 20)
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(.primary)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
 @main
 struct VehicleBLEWidgets: WidgetBundle {
     @WidgetBundleBuilder
     var body: some Widget {
         VehicleBLEWidget()
+        VehicleLockScreenToggleWidget()
         if #available(iOS 18.0, *) {
             VehicleLockToggleControl()
             VehicleTrunkToggleControl()
@@ -122,6 +183,17 @@ struct VehicleBLEWidget: Widget {
         .configurationDisplayName("车辆后台操作")
         .description("点按开锁、上锁或后备箱，后台连接并执行一次；不打开 App，不再次确认。")
         .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct VehicleLockScreenToggleWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "VehicleBLELockScreenToggles", provider: VehicleLockScreenProvider()) { entry in
+            VehicleLockScreenToggleView(entry: entry)
+        }
+        .configurationDisplayName("车辆锁屏操作")
+        .description("在锁屏直接点按“切换上锁”或“切换后备箱”，后台连接并执行一次；不显示实时状态。")
+        .supportedFamilies([.accessoryRectangular])
     }
 }
 
